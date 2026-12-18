@@ -46,6 +46,25 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rRender.h"
 #include "rGL.h"
 
+#ifdef __NDS__
+// DS: no SDL_image; textures come pre-converted as .ntx (rNDSTexture)
+#include "rNDSTexture.h"
+#include <stdlib.h>
+
+// a surface carrying only the image size, for code that just checks
+// GetSurface() or reads w/h; pixels are NULL
+static SDL_Surface * sr_ndsHeaderSurface( int w, int h )
+{
+    SDL_Surface * s = static_cast< SDL_Surface * >( calloc( 1, sizeof( SDL_Surface ) ) );
+    s->w = w;
+    s->h = h;
+    s->pitch = w * 4;
+    s->format = &s->format_;
+    s->format_.BitsPerPixel = 32;
+    s->format_.BytesPerPixel = 4;
+    return s;
+}
+#else
 // Load the right SDL_IMAGE header
 
 #ifdef _MSC_VER
@@ -82,6 +101,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #endif
 #endif
 #endif
+#endif // __NDS__
 #endif
 
 // MS OpenGL headers don't include this define
@@ -184,6 +204,9 @@ void rSurface::Init( void )
 {
     surface_ = 0;
     format_ = 0;
+#ifdef __NDS__
+    ndsImage_ = 0;
+#endif
 }
 
 // ******************************************************************************************
@@ -204,6 +227,10 @@ void rSurface::Clear( void )
 
 #endif
     surface_ = 0;
+#ifdef __NDS__
+    delete ndsImage_;
+    ndsImage_ = 0;
+#endif
 }
 
 // ******************************************************************************************
@@ -218,7 +245,22 @@ void rSurface::Clear( void )
 
 void rSurface::Create( char const * fileName, tPath const *path )
 {
-#ifndef DEDICATED
+#if defined(__NDS__) && !defined(DEDICATED)
+    // DS: load the converted .ntx next to where the image would be
+    Clear();
+    char ntxName[256];
+    sr_ndsTexturePath( fileName, ntxName, sizeof( ntxName ) );
+    tString file = path ? path->GetReadPath( ntxName ) : tString( ntxName );
+
+    rNDSImage * image = new rNDSImage;
+    if ( sr_ndsReadImage( file, *image ) )
+    {
+        ndsImage_ = image;
+        surface_ = sr_ndsHeaderSurface( image->width, image->height );
+    }
+    else
+        delete image;
+#elif !defined(DEDICATED)
     sr_LockSDL();
 
 #if !SDL_VERSION_ATLEAST(2,0,0)
@@ -262,6 +304,7 @@ void rSurface::Create( SDL_Surface * surface )
     // take ownership
     surface_ = surface;
 
+#ifndef __NDS__ // DS: only 32 bit RGBA surfaces exist
     // determine texture format
     if ( surface_ )
     {
@@ -325,6 +368,7 @@ void rSurface::Create( SDL_Surface * surface )
             break;
         }
     }
+#endif // __NDS__
 #endif
 }
 
@@ -340,7 +384,11 @@ void rSurface::Create( SDL_Surface * surface )
 
 void rSurface::CreateQuarter( rSurface const & big )
 {
-#ifndef DEDICATED
+#if defined(__NDS__) && !defined(DEDICATED)
+    // DS: no mipmaps; this is only used to build them
+    Clear();
+    CopyFrom( big );
+#elif !defined(DEDICATED)
     // clear previous surface
     Clear();
 
@@ -401,7 +449,24 @@ void rSurface::CreateQuarter( rSurface const & big )
 
 void rSurface::CopyFrom( rSurface const & other )
 {
-#ifndef DEDICATED
+#if defined(__NDS__) && !defined(DEDICATED)
+    tASSERT( 0 == surface_ );
+    if ( other.ndsImage_ )
+        ndsImage_ = new rNDSImage( *other.ndsImage_ );
+    if ( other.surface_ )
+    {
+        if ( other.surface_->pixels )
+        {
+            surface_ = SDL_CreateRGBSurface( SDL_SWSURFACE, other.surface_->w, other.surface_->h, 32,
+                                             0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000 );
+            if ( surface_ )
+                memcpy( surface_->pixels, other.surface_->pixels, other.surface_->pitch * other.surface_->h );
+        }
+        else
+            surface_ = sr_ndsHeaderSurface( other.surface_->w, other.surface_->h );
+    }
+    format_ = other.format_;
+#elif !defined(DEDICATED)
     tASSERT( 0 == surface_ );
     if( other.surface_ )
     {
@@ -631,10 +696,18 @@ rISurfaceTexture::rISurfaceTexture( int group, bool repx, bool repy, bool storeA
 
 rISurfaceTexture::~rISurfaceTexture( void )
 {
+#ifdef __NDS__
+    if ( ndsTex_.name )
+    {
+        rDisplayList::ClearAll(); // lists reference its VRAM
+        sr_ndsUnloadTexture( ndsTex_ );
+    }
+#else
     if (tint_.IsValid() )
     {
         rDisplayList::ClearAll();
     }
+#endif
 }
 
 // ******************************************************************************************
@@ -651,7 +724,7 @@ void rISurfaceTexture::ProcessImage( SDL_Surface * surface )
 {
 }
 
-#ifndef DEDICATED
+#if !defined(DEDICATED) && !defined(__NDS__)
 static bool sr_IsPowerOfTwo( int i )
 {
     return i == 1 || ( ( (i & 1) == 0  ) && sr_IsPowerOfTwo( i >> 1 ) );
@@ -684,7 +757,35 @@ static int sr_GetMaxTextureSize()
 
 void rISurfaceTexture::Upload( rSurface const & surface )
 {
-#ifndef DEDICATED
+#if defined(__NDS__) && !defined(DEDICATED)
+    // DS: native format straight from the .ntx unless ProcessImage needs pixels
+    rNDSImage const * image = surface.GetNDSImage();
+    if ( image && !ModifiesImage() )
+    {
+        sr_ndsUploadImage( *image, repx_, repy_, ndsTex_ );
+    }
+    else
+    {
+        SDL_Surface * rgba = 0;
+        if ( image )
+            rgba = sr_ndsExpandImage( *image );
+        else if ( surface.GetSurface() && surface.GetSurface()->pixels )
+        {
+            // work on a copy, ProcessImage modifies it
+            SDL_Surface const * src = surface.GetSurface();
+            rgba = SDL_CreateRGBSurface( SDL_SWSURFACE, src->w, src->h, 32,
+                                         0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000 );
+            if ( rgba )
+                memcpy( rgba->pixels, src->pixels, src->pitch * src->h );
+        }
+        if ( rgba )
+        {
+            ProcessImage( rgba );
+            sr_ndsUploadSurface( rgba, repx_, repy_, ndsTex_ );
+            SDL_FreeSurface( rgba );
+        }
+    }
+#elif !defined(DEDICATED)
     sr_LockSDL();
     GLenum texformat = surface.GetFormat();
     SDL_Surface * tex = surface.GetSurface();
@@ -802,7 +903,32 @@ void rISurfaceTexture::Upload( rSurface const & surface )
 
 void rISurfaceTexture::OnSelect( bool enforce )
 {
-#ifndef DEDICATED
+#if defined(__NDS__) && !defined(DEDICATED)
+    // DS: no filter modes; a texture is either loaded once or textures are off
+    // for its group (TextureMode <= 0)
+    if(sr_glOut)
+    {
+        RenderEnd(true);
+
+        int texmod=rTextureGroups::TextureMode[group_];
+        if (enforce && texmod<0) texmod=GL_NEAREST;
+
+        if (texmod>0)
+        {
+            if (textureModeLast_<0)
+            {
+                // don't generate textures inside display lists
+                rDisplayList::Cancel();
+                OnSelectCore();
+            }
+            textureModeLast_=texmod;
+            sr_ndsSelectTexture( ndsTex_.name ? &ndsTex_ : 0 );
+        }
+        else
+            sr_ndsSelectTexture( 0 );
+    }
+    rITexture::OnSelect(enforce);
+#elif !defined(DEDICATED)
     if(sr_glOut)
     {
         RenderEnd(true);
@@ -882,7 +1008,15 @@ void rISurfaceTexture::OnSelect( bool enforce )
 
 void rISurfaceTexture::OnUnload( void )
 {
-#ifndef DEDICATED
+#if defined(__NDS__) && !defined(DEDICATED)
+    if ( ndsTex_.name )
+    {
+        rDisplayList::ClearAll(); // lists reference its VRAM
+    }
+    sr_ndsUnloadTexture( ndsTex_ );
+    textureModeLast_=-100;
+    rITexture::OnUnload();
+#elif !defined(DEDICATED)
     if ( tint_.IsValid() )
     {
         rDisplayList::ClearAll();

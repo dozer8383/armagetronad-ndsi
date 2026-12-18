@@ -35,6 +35,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL.h"
 #include "rGLuintObject.h"
 #include <list>
+#ifdef __NDS__
+#include "rNDSTexture.h"
+#endif
 
 struct SDL_Surface;
 
@@ -75,7 +78,13 @@ protected:
     void Create( SDL_Surface * surface );   //!< take ownership of surface
 private:
     // attributes
-    SDL_Surface * surface_;                  //!< the surface itself
+    SDL_Surface * surface_;                  //!< the surface itself (DS: header only, see GetNDSImage)
+#ifdef __NDS__
+    rNDSImage * ndsImage_;                   //!< DS: the image in native texture format
+public:
+    rNDSImage const * GetNDSImage() const { return ndsImage_; }
+private:
+#endif
     GLenum format_;                          //!< OpenGL texture format to use
 
     void CopyFrom( rSurface const & other ); //!< copy function
@@ -150,6 +159,9 @@ public:
     static bool storageHack_;
 protected:
     virtual void ProcessImage(SDL_Surface *);       //!< process the surface before uploading it to GL
+    //! true if ProcessImage changes pixels. On the DS such textures are expanded to
+    //! RGBA for processing and uploaded as direct color; others go up in native format.
+    virtual bool ModifiesImage() const { return false; }
 
     void Upload( rSurface const & surface );        //!< Uploads the passed surface to OpenGL (for use in OnSelect)
 
@@ -173,6 +185,9 @@ private:
     int textureModeLast_;   //!< the last texture storage mode this texture was used with
 
     rGLuintObjectTexture tint_;   //!< the OpenGL id of this texture
+#ifdef __NDS__
+    rNDSTexture ndsTex_;          //!< DS: the texture in VRAM (tint_ is unused)
+#endif
     bool repx_,repy_;             //!< flags indicating whether the texture repeats in x and y direction
     bool storeAlpha_;             //!< flag indicating whether the alpha value should be stored
 };

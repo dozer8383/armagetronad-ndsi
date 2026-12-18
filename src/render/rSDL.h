@@ -4,8 +4,12 @@
 #include "aa_config.h"
 
 #ifndef DEDICATED
+#ifdef __NDS__
+#include "rNDSSDL.h"    // minimal SDL stand-in on libnds
+#else
 #include <SDL.h>
 #include <SDL_version.h>
+#endif
 #if SDL_VERSION_ATLEAST(2,0,0)
 #define SDL_OPENGL
 #endif

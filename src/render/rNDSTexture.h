@@ -34,6 +34,23 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // selecting goes through the renderer's command sink (rNDSRender.h), so it
 // is recorded into display lists.
 
+#include <vector>
+
+struct SDL_Surface;
+
+//! an .ntx image in main RAM
+struct rNDSImage
+{
+    int width, height;
+    int format;                    // libnds GL_TEXTURE_TYPE_ENUM
+    bool color0Transparent;
+    std::vector< unsigned short > palette;
+    std::vector< unsigned char > texels;
+
+    rNDSImage(): width( 0 ), height( 0 ), format( 0 ), color0Transparent( false ) {}
+};
+
+//! a texture in VRAM
 struct rNDSTexture
 {
     int          name;      // libnds texture name, 0 = not loaded
@@ -47,7 +64,21 @@ struct rNDSTexture
 // path of the .ntx file for a texture file name (extension replaced)
 void sr_ndsTexturePath( char const * fileName, char * out, int outSize );
 
-// loads an .ntx file into texture VRAM. repeatS/T: wrap instead of clamp.
+// reads an .ntx file into RAM
+bool sr_ndsReadImage( char const * ntxPath, rNDSImage & image );
+
+// uploads an image as it is (native format). repeatS/T: wrap instead of clamp.
+bool sr_ndsUploadImage( rNDSImage const & image, bool repeatS, bool repeatT, rNDSTexture & tex );
+
+// expands an image to a 32 bit RGBA surface (free with SDL_FreeSurface), for
+// code that processes pixels before uploading
+SDL_Surface * sr_ndsExpandImage( rNDSImage const & image );
+
+// uploads a 32 bit RGBA surface as direct color (RGB15 + 1 bit alpha);
+// the size must be a power of two between 8 and 1024
+bool sr_ndsUploadSurface( SDL_Surface const * surface, bool repeatS, bool repeatT, rNDSTexture & tex );
+
+// read + upload
 bool sr_ndsLoadTexture( char const * ntxPath, bool repeatS, bool repeatT, rNDSTexture & tex );
 
 // frees the VRAM again

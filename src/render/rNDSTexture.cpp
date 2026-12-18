@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rNDSTexture.h"
 #include "rNDSRender.h"
+#include "rNDSSDL.h"
 #include "rGL.h"
 
 #include <stdio.h>
@@ -59,6 +60,48 @@ int TexelBytes( int format, int w, int h )
     }
 }
 
+bool ValidSize( int s )
+{
+    return s >= 8 && s <= 1024 && ( s & ( s - 1 ) ) == 0;
+}
+
+bool Upload( int format, int w, int h, void const * texels,
+             unsigned short const * palette, int colors, bool color0Transparent,
+             bool repeatS, bool repeatT, rNDSTexture & tex )
+{
+    sr_ndsUnloadTexture( tex );
+
+    int params = TEXGEN_TEXCOORD
+               | ( repeatS ? GL_TEXTURE_WRAP_S : 0 )
+               | ( repeatT ? GL_TEXTURE_WRAP_T : 0 )
+               | ( color0Transparent ? GL_TEXTURE_COLOR0_TRANSPARENT : 0 );
+
+    glGenTextures( 1, &tex.name );
+    glBindTexture( 0, tex.name );
+    bool ok = glTexImage2D( 0, 0, static_cast< GL_TEXTURE_TYPE_ENUM >( format ),
+                            w, h, 0, params, texels );
+    if ( ok && colors )
+        ok = glColorTableEXT( 0, 0, colors, 0, 0, palette );
+
+    if ( !ok )
+    {
+        sr_ndsUnloadTexture( tex ); // out of VRAM
+        return false;
+    }
+
+    // what glBindTexture would write; sent through the renderer instead
+    int pal = 0;
+    if ( colors )
+        glGetColorTableParameterEXT( 0, GL_COLOR_TABLE_FORMAT_EXT, &pal );
+    tex.texParam = glGetTexParameter();
+    tex.palParam = pal;
+    tex.width    = w;
+    tex.height   = h;
+    return true;
+}
+
+inline u8 Expand5( int c ) { return static_cast< u8 >( ( c << 3 ) | ( c >> 2 ) ); }
+
 } // namespace
 
 void sr_ndsTexturePath( char const * fileName, char * out, int outSize )
@@ -71,62 +114,106 @@ void sr_ndsTexturePath( char const * fileName, char * out, int outSize )
     strncat( out, ".ntx", outSize - strlen( out ) - 1 );
 }
 
-bool sr_ndsLoadTexture( char const * ntxPath, bool repeatS, bool repeatT, rNDSTexture & tex )
+bool sr_ndsReadImage( char const * ntxPath, rNDSImage & image )
 {
-    sr_ndsUnloadTexture( tex );
-
     FILE * f = fopen( ntxPath, "rb" );
     if ( !f )
         return false;
-    fseek( f, 0, SEEK_END );
-    long size = ftell( f );
-    fseek( f, 0, SEEK_SET );
-    u8 * data = static_cast< u8 * >( malloc( size ) );
-    bool ok = data && fread( data, 1, size, f ) == size_t( size );
-    fclose( f );
 
     NtxHeader header;
+    bool ok = fread( &header, sizeof( header ), 1, f ) == 1
+           && memcmp( header.magic, "NTX1", 4 ) == 0
+           && ValidSize( header.width ) && ValidSize( header.height );
     if ( ok )
     {
-        memcpy( &header, data, sizeof( header ) );
-        ok = size >= long( sizeof( header ) ) && memcmp( header.magic, "NTX1", 4 ) == 0
-          && size >= long( sizeof( header ) + header.colors * 2
-                           + TexelBytes( header.format, header.width, header.height ) );
+        image.width = header.width;
+        image.height = header.height;
+        image.format = header.format;
+        image.color0Transparent = header.flags & 1;
+        image.palette.resize( header.colors );
+        image.texels.resize( TexelBytes( header.format, header.width, header.height ) );
+        ok = ( header.colors == 0
+               || fread( &image.palette[0], 2, header.colors, f ) == header.colors )
+          && fread( &image.texels[0], 1, image.texels.size(), f ) == image.texels.size();
     }
-
-    if ( ok )
-    {
-        u8 const * palette = data + sizeof( header );
-        u8 const * texels  = palette + header.colors * 2;
-
-        int params = TEXGEN_TEXCOORD
-                   | ( repeatS ? GL_TEXTURE_WRAP_S : 0 )
-                   | ( repeatT ? GL_TEXTURE_WRAP_T : 0 )
-                   | ( ( header.flags & 1 ) ? GL_TEXTURE_COLOR0_TRANSPARENT : 0 );
-
-        glGenTextures( 1, &tex.name );
-        glBindTexture( 0, tex.name );
-        ok = glTexImage2D( 0, 0, static_cast< GL_TEXTURE_TYPE_ENUM >( header.format ),
-                           header.width, header.height, 0, params, texels );
-        if ( ok && header.colors )
-            ok = glColorTableEXT( 0, 0, header.colors, 0, 0, palette );
-
-        if ( ok )
-        {
-            int pal = 0;
-            if ( header.colors )
-                glGetColorTableParameterEXT( 0, GL_COLOR_TABLE_FORMAT_EXT, &pal );
-            tex.texParam = glGetTexParameter();
-            tex.palParam = pal;
-            tex.width    = header.width;
-            tex.height   = header.height;
-        }
-        else
-            sr_ndsUnloadTexture( tex ); // out of VRAM
-    }
-
-    free( data );
+    fclose( f );
     return ok;
+}
+
+bool sr_ndsUploadImage( rNDSImage const & image, bool repeatS, bool repeatT, rNDSTexture & tex )
+{
+    return Upload( image.format, image.width, image.height, &image.texels[0],
+                   image.palette.empty() ? 0 : &image.palette[0], image.palette.size(),
+                   image.color0Transparent, repeatS, repeatT, tex );
+}
+
+SDL_Surface * sr_ndsExpandImage( rNDSImage const & image )
+{
+    SDL_Surface * s = SDL_CreateRGBSurface( SDL_SWSURFACE, image.width, image.height, 32,
+                                            0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000 );
+    if ( !s )
+        return 0;
+
+    u8 * out = static_cast< u8 * >( s->pixels );
+    u8 const * in = &image.texels[0];
+    int n = image.width * image.height;
+    for ( int i = 0; i < n; ++i, out += 4 )
+    {
+        int rgb = 0, alpha = 255, index = -1;
+        switch ( image.format )
+        {
+        case GL_RGB4:   index = ( in[i >> 2] >> ( ( i & 3 ) * 2 ) ) & 3; break;
+        case GL_RGB16:  index = ( in[i >> 1] >> ( ( i & 1 ) * 4 ) ) & 15; break;
+        case GL_RGB256: index = in[i]; break;
+        case GL_RGB32_A3:
+            index = in[i] & 31;
+            alpha = ( in[i] >> 5 ) * 255 / 7;
+            break;
+        case GL_RGB8_A5:
+            index = in[i] & 7;
+            alpha = ( in[i] >> 3 ) * 255 / 31;
+            break;
+        case GL_RGBA:
+            rgb = in[2 * i] | ( in[2 * i + 1] << 8 );
+            alpha = ( rgb & 0x8000 ) ? 255 : 0;
+            break;
+        }
+        if ( index >= 0 )
+        {
+            rgb = index < int( image.palette.size() ) ? image.palette[index] : 0;
+            if ( index == 0 && image.color0Transparent )
+                alpha = 0;
+        }
+        out[0] = Expand5( rgb & 31 );
+        out[1] = Expand5( ( rgb >> 5 ) & 31 );
+        out[2] = Expand5( ( rgb >> 10 ) & 31 );
+        out[3] = alpha;
+    }
+    return s;
+}
+
+bool sr_ndsUploadSurface( SDL_Surface const * surface, bool repeatS, bool repeatT, rNDSTexture & tex )
+{
+    if ( !surface || !surface->pixels || surface->format->BytesPerPixel != 4
+         || !ValidSize( surface->w ) || !ValidSize( surface->h ) )
+        return false;
+
+    std::vector< u16 > direct( surface->w * surface->h );
+    for ( int y = 0; y < surface->h; ++y )
+    {
+        u8 const * in = static_cast< u8 const * >( surface->pixels ) + y * surface->pitch;
+        for ( int x = 0; x < surface->w; ++x, in += 4 )
+            direct[y * surface->w + x] = RGB15( in[0] >> 3, in[1] >> 3, in[2] >> 3 )
+                                       | ( in[3] >= 128 ? 0x8000 : 0 );
+    }
+    return Upload( GL_RGBA, surface->w, surface->h, &direct[0], 0, 0, false,
+                   repeatS, repeatT, tex );
+}
+
+bool sr_ndsLoadTexture( char const * ntxPath, bool repeatS, bool repeatT, rNDSTexture & tex )
+{
+    rNDSImage image;
+    return sr_ndsReadImage( ntxPath, image ) && sr_ndsUploadImage( image, repeatS, repeatT, tex );
 }
 
 void sr_ndsUnloadTexture( rNDSTexture & tex )

@@ -15,6 +15,7 @@
 #include "rRender.h"
 #include "rNDSRender.h"
 #include "rNDSTexture.h"
+#include "rNDSSDL.h"
 
 void sr_glRendererInit();
 
@@ -51,7 +52,49 @@ static void RenderFloorGrid( float x, float y, float side )
     RenderEnd();
 }
 
-static rNDSTexture s_floorTex, s_rimTex, s_fontTex;
+static rNDSTexture s_floorTex, s_rimTex, s_fontTex, s_cycleTex, s_cycleTint;
+
+// the path rTexture takes for gTextureCycle: expand the .ntx to RGBA, tint
+// it like gTextureCycle::ProcessImage, upload as direct color
+static bool LoadTintedCycle( float r, float g, float b )
+{
+    rNDSImage image;
+    if ( !sr_ndsReadImage( "nitro:/textures/cycle_body.ntx", image ) )
+        return false;
+    sr_ndsUploadImage( image, false, false, s_cycleTex ); // untinted, native A5I3
+
+    SDL_Surface * im = sr_ndsExpandImage( image );
+    if ( !im )
+        return false;
+    // --- from gTextureCycle::ProcessImage (gCycle.cpp) ---
+    unsigned char R = int( r * 255 ), G = int( g * 255 ), B = int( b * 255 );
+    unsigned char * pixels = reinterpret_cast< unsigned char * >( im->pixels );
+    for ( int i = im->w * im->h - 1; i >= 0; i-- )
+    {
+        unsigned char alpha = pixels[4 * i + 3];
+        pixels[4 * i    ] = ( alpha * pixels[4 * i    ] + ( 255 - alpha ) * R ) >> 8;
+        pixels[4 * i + 1] = ( alpha * pixels[4 * i + 1] + ( 255 - alpha ) * G ) >> 8;
+        pixels[4 * i + 2] = ( alpha * pixels[4 * i + 2] + ( 255 - alpha ) * B ) >> 8;
+        pixels[4 * i + 3] = 255;
+    }
+    // ---
+    bool ok = sr_ndsUploadSurface( im, false, false, s_cycleTint );
+    SDL_FreeSurface( im );
+    return ok;
+}
+
+static void TexQuad( rNDSTexture const * tex, float x0, float y0, float x1, float y1 )
+{
+    sr_ndsSelectTexture( tex );
+    Color( 1, 1, 1 );
+    BeginQuads();
+    TexCoord( 0, 1 ); Vertex( x0, y0, -0.9f );
+    TexCoord( 1, 1 ); Vertex( x1, y0, -0.9f );
+    TexCoord( 1, 0 ); Vertex( x1, y1, -0.9f );
+    TexCoord( 0, 0 ); Vertex( x0, y1, -0.9f );
+    RenderEnd();
+    sr_ndsSelectTexture( 0 );
+}
 
 static void DrawWalls()
 {
@@ -180,6 +223,10 @@ static void DrawHUD()
     RenderEnd();
     renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
 
+    // cycle body texture: native (left) and tinted orange via RGBA (right), 48x48 px
+    TexQuad( &s_cycleTex,  -1.0f, 0.0f, -0.625f, 0.5f );
+    TexQuad( &s_cycleTint, -0.6f, 0.0f, -0.225f, 0.5f );
+
     DrawText( -0.95f, -0.78f, "Armagetron Advanced DS - 5x9 font, 51x21 chars" );
     DrawText( -0.95f, -0.88f, "abc xyz ABC 0123456789 !?()[]{} <-> 100% ok" );
 }
@@ -205,7 +252,8 @@ int main()
     bool texOk = fs
         && sr_ndsLoadTexture( "nitro:/textures/floor.ntx", true, true, s_floorTex )
         && sr_ndsLoadTexture( "nitro:/textures/rim_wall.ntx", true, false, s_rimTex )
-        && sr_ndsLoadTexture( "nitro:/textures/font.ntx", false, false, s_fontTex );
+        && sr_ndsLoadTexture( "nitro:/textures/font.ntx", false, false, s_fontTex )
+        && LoadTintedCycle( 1.0f, 0.5f, 0.0f );
 
     // record the static geometry, exactly as rDisplayList/rDisplayListFiller would
     sr_ndsSetWorldScale( 64 );

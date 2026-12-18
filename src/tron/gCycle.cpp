@@ -248,6 +248,7 @@ public:
     gTextureCycle(rSurface const & surface, const gRealColor& color,bool repx=0,bool repy=0,bool wheel=false);
 
     virtual void ProcessImage(SDL_Surface *im);
+    virtual bool ModifiesImage() const { return true; } // tints the pixels
 
     virtual void OnSelect(bool enforce);
     using rSurfaceTexture::OnSelect;

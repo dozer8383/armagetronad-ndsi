@@ -6,7 +6,10 @@ Build pieces
   src/render/rNDSGLCompat.h      desktop-GL compat: glBegin/glEnd, immediate-mode drawing,
                                  matrix calls, viewport and blend/cull enables routed into
                                  the renderer; unsupported state accepted and ignored
-  src/render/rNDSTexture.{h,cpp} .ntx loader: texture VRAM upload, binds recorded into lists
+  src/render/rNDSTexture.{h,cpp} .ntx images: read, upload (native or RGBA -> direct color),
+                                 expand to RGBA, binds recorded into lists
+  src/render/rNDSSDL.{h,cpp}     minimal SDL stand-in (rSDL.h includes it on the DS); so far
+                                 types, version macro, 32 bit RGBA surfaces
   ds-port/tools/ntxconv.py       host converter PNG/JPG -> .ntx (DS format, pow2, <=128 px by
                                  default, palette padded to the format's natural size)
   ds-port/include/aa_config.h    DS configuration
@@ -26,13 +29,23 @@ Known visual differences from the ignored state (fix only if they matter in play
   - cCamview inset camera / stereo (eCamera): no depth clear between passes
   - glDisable(GL_TEXTURE_2D) etc. are not recorded into display lists
 
-Compiles for DS (probe, shim mode = pthread stub + host SDL headers)
-  134 of 188 client files. The rest: 50 protobuf/abseil, plus:
-  render/rTexture.cpp   switch rSurface/rISurfaceTexture to rNDSTexture (.ntx); needs the
-                        SDL shim for SDL_Surface (gCycle tints cycle textures in RGBA)
-  render/rScreen.cpp    SDL/GL video setup -> DS video init
-  render/rSysdep.cpp    swap/screenshots -> glFlush + vblank
-  render/rFont.cpp      FTGL -> bitmap font only
+Textures in the game code (rTexture.cpp, done)
+  rSurface holds the .ntx image (GetNDSImage); its SDL_Surface is a header (w, h, no
+  pixels). Upload is native unless the texture class overrides ModifiesImage()
+  (gTextureCycle tints pixels): then expand -> ProcessImage -> direct color upload.
+  No mipmaps or filter modes; TextureMode <= 0 still turns a group's textures off.
+
+Compiles for DS (probe, shim mode = pthread stub; rSDL.h now gives the DS SDL stand-in)
+  97 of 188 client files. Since the stand-in replaced host SDL headers, the SDL gaps
+  show up; that is the next task:
+  ui/uMenu.h               <SDL_events.h>: SDL_Event/keys (included by most tron files)
+  engine/eSoundMixer.h, sound/*  <SDL_mixer.h>, SDL_INIT_AUDIO -> maxmod
+  engine eCamera/eDisplay/eGameObject, gArmagetron, uInputQueue: SDL_Event
+  tron/gGame.cpp           <SDL_thread.h>;  gArmagetron.cpp <SDL_syswm.h>
+  tools/tConfiguration.cpp <SDL_version.h>
+  sound/sdl_mixer          SDL_GetTicks
+  Rendering left: rScreen.cpp (video init), rSysdep.cpp (swap), rFont.cpp (bitmap font)
+  Plus 38 protobuf/abseil (separate task).
 
 Textures
   Game textures (no tutorials) are 187 KB of texels; VRAM banks A, B, D give 384 KB,
