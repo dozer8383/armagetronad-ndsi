@@ -27,7 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "aa_config.h"
 
-#ifndef DEDICATED
+#if !defined(DEDICATED) && !defined(__NDS__) // DS backend: rNDSRender.cpp
 
 #define DONTDOIT
 #include "rRender.h"

@@ -30,7 +30,17 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "aa_config.h"
 
-#ifndef DEDICATED
+#if !defined(DEDICATED) && defined(__NDS__)
+
+// Nintendo DS(i): the 3D engine is driven through libnds videoGL, which only
+// covers a small subset of GL. Game code goes through rRenderer
+// (rNDSRender.cpp); remaining direct GL calls get ported case by case.
+#include <nds.h>
+typedef float GLfloat;
+typedef unsigned char GLubyte;
+typedef unsigned int GLuint;
+
+#elif !defined(DEDICATED)
 
 #ifdef WIN32
 #include <windows.h>

@@ -1,0 +1,51 @@
+/*
+
+*************************************************************************
+
+ArmageTron -- Just another Tron Lightcycle Game in 3D.
+Copyright (C) 2026  Armagetron Advanced Development Team
+
+**************************************************************************
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+***************************************************************************
+
+*/
+
+#ifndef ArmageTron_NDSRENDER_H
+#define ArmageTron_NDSRENDER_H
+
+// DS-only hooks for the videoGL renderer backend (rNDSRender.cpp).
+
+// Hardware vertices are 4.12 fixed point (range +-8). World geometry is
+// divided by this scale before submission, modelview translations too, and
+// sr_ndsApplyWorldScaleToProjection() puts the factor back on the projection
+// side, so the rendered image is unchanged. Use 1 for HUD/ortho passes.
+void sr_ndsSetWorldScale( float scale );
+float sr_ndsGetWorldScale();
+
+// call right after the projection matrix has been set up (in projection mode)
+void sr_ndsApplyWorldScaleToProjection();
+
+// DS texture coordinates are in texels, so the backend needs the size of the
+// bound texture. width/height 0 = texturing off.
+void sr_ndsSetTexture( int width, int height );
+
+// polygons submitted this frame (hardware limit: 2048 polys / 6144 vertices)
+int sr_ndsPolygonCount();
+void sr_ndsResetPolygonCount();
+
+#endif
