@@ -2110,7 +2110,7 @@ void nSendBuffer::Send			( nSocket const &				socket
         // store our id
         nBinaryWriter( sendBuffer_ ).WriteShort( ::sn_myNetID );
 
-        socket.Write( reinterpret_cast<int8 *>(&(sendBuffer_[0])),
+        socket.Write( reinterpret_cast<nInt8 *>(&(sendBuffer_[0])),
                       sendBuffer_.Len(), peer);
 
         if ( control )
@@ -2134,7 +2134,7 @@ void nSendBuffer::Broadcast	( nSocket const &				socket
         // store our id
         nBinaryWriter( sendBuffer_ ).WriteShort(::sn_myNetID);
 
-        socket.Broadcast( reinterpret_cast<int8 *>(&(sendBuffer_[0])),
+        socket.Broadcast( reinterpret_cast<nInt8 *>(&(sendBuffer_[0])),
                           sendBuffer_.Len(), port);
 
         Clear();
@@ -2296,7 +2296,7 @@ void nMessageBase::SendImmediately(int peer,bool ack){
           b[3+i]=htons(data(i));
 
 
-          ANET_Write(sn_Connections[].socket[peer],(int8 *)b,
+          ANET_Write(sn_Connections[].socket[peer],(nInt8 *)b,
           2*(data.Len()+3),&peers[peer]);
 
           //std::cerr << "Sent " << 2*len+6 << " bytes.\n";
@@ -2431,7 +2431,7 @@ static void rec_peer(unsigned int peer){
         while ( received>=0 && sn_Connections[peer].socket )
         {
             nAddress addrFrom; // the sender of the current packet
-            received = sn_Connections[peer].socket->Read( reinterpret_cast< int8 *>( buffer ), maxReceive, addrFrom);
+            received = sn_Connections[peer].socket->Read( reinterpret_cast< nInt8 *>( buffer ), maxReceive, addrFrom);
 
             if ( received >= 2 )
             {
@@ -2843,9 +2843,9 @@ void sn_DiscardFromControlSocket()
     // to use 100% CPU time, we need to fetch and discard the data instead of ignoring it.
     if ( sn_Connections[0].socket )
     {
-        int8 buff[2];
+        nInt8 buff[2];
         nAddress addrFrom;
-        sn_Connections[0].socket->Read( reinterpret_cast<int8 *>(buff),0, addrFrom);
+        sn_Connections[0].socket->Read( reinterpret_cast<nInt8 *>(buff),0, addrFrom);
     }
 }
 

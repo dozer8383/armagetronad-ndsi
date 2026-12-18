@@ -173,8 +173,9 @@ public:
         s_nds = this;
         // blending is decided per polygon through POLY_ALPHA; keep the
         // hardware switch on (see Emit)
-        glEnable( GL_BLEND );
-        glAlphaFunc( 1 );
+        // (parentheses: the raw libnds functions, not the rNDSGLCompat.h macros)
+        (glEnable)( GL_BLEND );
+        (glAlphaFunc)( 1 );
     }
 
     virtual ~ndsRenderer() { if ( s_nds == this ) s_nds = 0; }
@@ -300,7 +301,7 @@ public:
         case BACKFACE_CULL: cull_ = c; break;
         case ALPHA_BLEND:   blend_ = c; break;
         case ALPHA_TEST:
-            if ( c ) glEnable( GL_ALPHA_TEST ); else glDisable( GL_ALPHA_TEST );
+            if ( c ) (glEnable)( GL_ALPHA_TEST ); else (glDisable)( GL_ALPHA_TEST );
             break;
         default: // DEPTH_TEST, SMOOTH_SHADE, Z_OFFSET: not supported, ignored
             break;
@@ -670,6 +671,85 @@ void sr_ndsVertex( float x, float y, float z, float w )
 void sr_ndsTexCoord( float u, float v )
 {
     if ( renderer ) renderer->TexCoord( u, v );
+}
+
+void sr_ndsBegin( GLenum mode )
+{
+    if ( !renderer )
+        return;
+    switch ( mode )
+    {
+    case GL_TRIANGLES:      renderer->BeginTriangles(); break;
+    case GL_QUADS:          renderer->BeginQuads(); break;
+    case GL_TRIANGLE_STRIP: renderer->BeginTriangleStrip(); break;
+    case GL_QUAD_STRIP:     renderer->BeginQuadStrip(); break;
+    case GL_LINES:          renderer->BeginLines(); break;
+    case GL_LINE_STRIP:     renderer->BeginLineStrip(); break;
+    case GL_LINE_LOOP:      renderer->BeginLineLoop(); break;
+    case GL_TRIANGLE_FAN:
+    case GL_POLYGON:        renderer->BeginTriangleFan(); break; // convex only, as in GL
+    default:                renderer->End(); break; // points: not drawn
+    }
+}
+
+void sr_ndsEnd()
+{
+    if ( renderer ) renderer->End();
+}
+
+void sr_ndsRect( float x1, float y1, float x2, float y2 )
+{
+    if ( !renderer )
+        return;
+    renderer->BeginQuads();
+    renderer->Vertex( x1, y1 );
+    renderer->Vertex( x2, y1 );
+    renderer->Vertex( x2, y2 );
+    renderer->Vertex( x1, y2 );
+    renderer->End();
+}
+
+void sr_ndsMatrixMode( GLenum mode )
+{
+    if ( !renderer )
+        return;
+    switch ( mode )
+    {
+    case GL_PROJECTION: renderer->ProjMatrix(); break;
+    case GL_MODELVIEW:  renderer->ModelMatrix(); break;
+    case GL_TEXTURE:    renderer->TexMatrix(); break;
+    default: break;
+    }
+}
+
+void sr_ndsEnable( int cap, bool enable )
+{
+    if ( renderer )
+    {
+        if ( cap & GL_CULL_FACE )
+            renderer->SetFlag( rRenderer::BACKFACE_CULL, enable );
+        if ( cap & GL_BLEND )
+            renderer->SetFlag( rRenderer::ALPHA_BLEND, enable );
+    }
+
+    // DS control bits; the blend bit stays on, blending is per polygon
+    int hw = cap & 0x00ffffff & ~GL_BLEND;
+    if ( hw )
+    {
+        if ( enable ) (glEnable)( hw );
+        else          (glDisable)( hw );
+    }
+}
+
+void sr_ndsViewport( int x, int y, int w, int h )
+{
+    // both GL and the DS count y from the bottom; the DS wants corners
+    int x2 = x + w - 1, y2 = y + h - 1;
+    if ( x < 0 ) x = 0;
+    if ( y < 0 ) y = 0;
+    if ( x2 > 255 ) x2 = 255;
+    if ( y2 > 191 ) y2 = 191;
+    (glViewport)( x, y, x2, y2 );
 }
 
 void sr_ndsLoadIdentity()                          { if ( renderer ) renderer->IdentityMatrix(); }

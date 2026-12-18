@@ -34,6 +34,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 #include "rGL.h"
+#ifdef __NDS__
+#include "rNDSRender.h"
+#endif
 //#include <GL/glu>
 #ifdef POWERPAK_DEB
 #include "PowerPak/powerdraw.h"
@@ -85,9 +88,21 @@ void rViewport::Perspective(REAL fov,REAL nnear,REAL ffar,REAL xshift){
     // transfer that directly to the vertical fov.
     REAL ymul = xmul/aspectratio;
     ProjMatrix();
+#ifdef __NDS__
+    // DS: the projection is 20.12 fixed point; a tiny near plane or a huge
+    // far plane collapses the depth terms, so keep them in a usable range
+    if ( nnear < .1 )
+        nnear = .1;
+    if ( ffar > 4000 )
+        ffar = 4000;
+#endif
     xshift *= nnear;
     glFrustum(-nnear * xmul + xshift, nnear * xmul + xshift, -nnear * ymul, nnear * ymul, nnear, ffar);
     glTranslatef(xshift, 0.f, 0.f);
+#ifdef __NDS__
+    // geometry is submitted divided by the world scale (rNDSRender.h)
+    sr_ndsApplyWorldScaleToProjection();
+#endif
 #endif
 
 #if 0 // Z-Man's old and clumsy version

@@ -124,7 +124,7 @@ int main()
     glClearColor( 0, 0, 0, 31 );
     glClearPolyID( 63 );
     glClearDepth( GL_MAX_DEPTH );
-    glViewport( 0, 0, 255, 191 );
+    glViewport( 0, 0, 256, 192 ); // desktop semantics via rNDSGLCompat.h
 
     sr_glRendererInit();
 

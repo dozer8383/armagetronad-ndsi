@@ -32,6 +32,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL.h"
 
 #ifndef DONTDOIT
+// (#undef: on the DS, rNDSGLCompat.h maps these; game code must still use rRenderer)
+#undef glBegin
+#undef glEnd
+#undef glMatrixMode
 #define glBegin        #error glBegin disabled
 #define glEnd          #error glEnd   disabled
 #define glMatrixMode   #error glEnd   disabled

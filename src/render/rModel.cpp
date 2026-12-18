@@ -281,15 +281,20 @@ void rModel::Render(){
         if ( !modelTexFacesCoherent )
             texcoord=false;
 
+#ifdef __NDS__
+        // DS: no vertex arrays; the immediate path is recorded into the
+        // display list once anyway
+        bool const useArrays = false;
+#else
+        bool const useArrays = modelTexFacesCoherent;
         if (texcoord)
         {
             glTexCoordPointer(3,GL_FLOAT,0,&texVert[0]);
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
         }
+#endif
 
-           
-
-        if ( !modelTexFacesCoherent )
+        if ( !useArrays )
         {
             rDisplayListFiller filler( displayList_, false );
             glEnable(GL_CULL_FACE);
@@ -315,6 +320,7 @@ void rModel::Render(){
 
             glDisable(GL_CULL_FACE);
         }
+#ifndef __NDS__
         else
         {
             // glDrawElements works
@@ -337,10 +343,10 @@ void rModel::Render(){
             glDisable(GL_CULL_FACE);
         }
 
-
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
         glDisableClientState(GL_VERTEX_ARRAY);
         glDisableClientState(GL_NORMAL_ARRAY);
+#endif
     }
 }
 #endif

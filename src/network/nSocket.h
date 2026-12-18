@@ -50,7 +50,8 @@ class nDNSResolver;
 #include <netinet/in.h>
 #endif
 
-typedef  char int8;
+// plain char bytes (named so it can't clash with libnds' signed int8)
+typedef  char nInt8;
 
 //! union of supported internet addresses
 union nAddressBase
@@ -169,8 +170,8 @@ class PermanentError: public tException
     int Connect ( const nAddress & addr );          //!< connects the socket to the specified address
     const nSocket * CheckNewConnection() const;     //!< listens for new data
 
-    int Read        ( int8 *buf, int len, nAddress & addr )             const; //!< reads data from the socket
-    int Write       ( const int8 *buf, int len, const nAddress & addr ) const; //!< writes data to the socket
+    int Read        ( nInt8 *buf, int len, nAddress & addr )             const; //!< reads data from the socket
+    int Write       ( const nInt8 *buf, int len, const nAddress & addr ) const; //!< writes data to the socket
     int Broadcast   ( const char *buf, int len, unsigned int port )     const; //!< broadcasts data over the socket to the LAN
 
     nAddress const &   GetAddress( void )                  const   ;	//!< Gets the address the socket is bound to
@@ -187,7 +188,7 @@ private:
     int Create ();                            //!< creates the socket without binding it
     int Bind ( nAddress const & address );    //!< binds the socket to a specific address
 
-    int Write       ( const int8 *buf, int len, const sockaddr * addr, int addrlen ) const; //!< writes data to the socket
+    int Write       ( const nInt8 *buf, int len, const sockaddr * addr, int addrlen ) const; //!< writes data to the socket
 
     nSocket & SetAddress( nAddress const & address );  //!< Sets the address the socket is bound to
     inline nSocket & SetSocket( int socket );	       //!< Sets the raw socket

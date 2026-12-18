@@ -3,39 +3,38 @@ Nintendo DSi port (BlocksDS) - status notes
 
 Build pieces
   src/render/rNDSRender.{h,cpp}  rRenderer backend + display lists (packed GXFIFO streams)
-  src/render/rNDSGLCompat.h      desktop-GL compat: immediate-mode vertex/color/texcoord and
-                                 matrix calls routed into the renderer; unsupported state
-                                 (depth mask/func, blend func, front face, cull/depth
-                                 enables, normals) accepted and ignored
+  src/render/rNDSGLCompat.h      desktop-GL compat: glBegin/glEnd, immediate-mode drawing,
+                                 matrix calls, viewport and blend/cull enables routed into
+                                 the renderer; unsupported state accepted and ignored
   ds-port/include/aa_config.h    DS configuration
   ds-port/render-test/           test ROM for the backend (melonDS)
 
 Graphics policy on the DS (deliberately reduced)
-  - no texture filtering/mipmaps, no polygon offset, no depth-test toggling
+  - no texture filtering/mipmaps, no polygon offset, no depth-test toggling, no clip
+    planes, no color mask, no mid-frame buffer clears
   - only src-alpha blending (additive blending becomes normal blending)
   - sky: none (black clear color); floor: line grid at most; no floor mirror
+  - projection: near plane >= 0.1, far plane <= 4000 (fixed-point precision)
   - static geometry goes through rDisplayList, which records fixed-point command streams
+  - models (rModel) use the immediate path, recorded into their display list once
+
+Known visual differences from the ignored state (fix only if they matter in play)
+  - cMap minimap: no clip planes, so the map isn't clipped to its frame
+  - cCamview inset camera / stereo (eCamera): no depth clear between passes
+  - glDisable(GL_TEXTURE_2D) etc. are not recorded into display lists
 
 Compiles for DS (probe, shim mode = pthread stub + host SDL headers)
-  eDisplay.cpp, rDisplayList.cpp, rNDSRender.cpp, and 121 of 188 client files in total.
+  134 of 188 client files. The rest: 50 protobuf/abseil, plus:
+  render/rTexture.cpp   texture upload -> libnds glTexImage2D, DS formats, VRAM budget
+  render/rScreen.cpp    SDL/GL video setup -> DS video init
+  render/rSysdep.cpp    swap/screenshots -> glFlush + vblank
+  render/rFont.cpp      FTGL -> bitmap font only
 
-Remaining non-protobuf failures (first error per file, 18 files)
-  engine/eCamera.cpp            glColorMask
-  render/rConsoleGraph.cpp      glRectf
-  ui/uMenu.cpp                  glRectf
-  render/rFont.cpp              FTGL (use the bitmap font path)
-  render/rModel.cpp             vertex arrays (GL_FLOAT)
-  render/rScreen.cpp            texture filter modes, SDL/GL setup -> DS video init
-  render/rSysdep.cpp            screenshots / swap -> glFlush + vblank
-  render/rTexture.cpp           texture upload -> libnds glTexImage2D, DS formats
-  render/rViewport.cpp          GLsizei/glViewport
-  tron/cockpit/cCamview.cpp     GL_DEPTH_BUFFER_BIT (glClear)
-  tron/cockpit/cCockpit.cpp     GLsizei
-  tron/cockpit/cMap.cpp         GLdouble
-  tron/cockpit/cRectangle.cpp   GL_GREATER (alpha func)
-  tron/gFloor.cpp               glLoadMatrixf (menu background)
-  tron/gMenus.cpp               GL_NEAREST
-  tron/gArmagetron.cpp, gGame.cpp   'typedef char int8' clashes with libnds
-  network/nSocket.cpp           gai_strerror missing in dswifi
-  Protobuf (49 files) is a separate task: protobuf 3.21 runtime, regenerate .pb files.
-  SDL (input, window, timing) is a separate task.
+Fonts
+  textures/font.png is 256x256 (16x16 glyphs) and font_s.png 128x128 (8x8 glyphs).
+  On a 256x192 screen even the small one is the most that fits; menus need an
+  8x8 (or 6x8) font and layouts that fit about 32x24 characters.
+
+Separate tasks
+  Protobuf: protobuf 3.21 runtime for ARM9, regenerate .pb files with protoc 3.21.
+  SDL: input, window, timing -> libnds.

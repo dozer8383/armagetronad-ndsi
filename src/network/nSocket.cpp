@@ -52,8 +52,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef WIN32
 #include <arpa/inet.h>
+#ifndef __NDS__ // dswifi (lwIP) has neither; IP_TOS is in its sys/socket.h
 #include <netinet/ip.h>
 #include <netinet/in_systm.h>
+#endif
 #include <netinet/in.h>
 #include <netdb.h>
 #include <sys/param.h>
@@ -112,6 +114,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "tConfiguration.h"
 #include "tRecorder.h"
+
+#ifdef __NDS__
+// dswifi (lwIP) doesn't provide error strings for getaddrinfo()
+static char const * gai_strerror( int ) { return "address lookup failed"; }
+#endif
 
 // print packet sources and destinations
 #ifdef DEBUG
@@ -1557,11 +1564,15 @@ const nAddress & nAddress::GetHostname( tString & hostname ) const
     {
         const int hostlen=1000;
         char host[hostlen+1];
+#ifndef __NDS__ // no reverse lookups on the DS: keep the numeric address
         int ret = getnameinfo ( &addr_.addr, addrLen_, host, hostlen, NULL, 0, 0 );
         if (!ret)
         {
             hostname = host;
         }
+#else
+        (void)host;
+#endif
     }
 
     // write hostname to recording
@@ -1889,10 +1900,8 @@ int nSocket::Create( void )
     sn_InitOSNetworking();
 
     int socktype = socktype_;
-#ifndef WIN32
-#ifndef MACOSX
+#if !defined(WIN32) && !defined(MACOSX) && !defined(__NDS__)
     socktype |= SOCK_CLOEXEC;
-#endif
 #endif
 
     // open new socket
@@ -2328,7 +2337,7 @@ static char const * recordingSectionRead = "READ";
 template< class Archiver > class ReadArchiver
 {
 public:
-    static bool Archive( int8 * buf, int & len, nAddress & addr )
+    static bool Archive( nInt8 * buf, int & len, nAddress & addr )
     {
         // start archive block if archiving is active
         Archiver archive;
@@ -2374,7 +2383,7 @@ static tSettingItem<REAL> sn_sumulateReceivePacketLossConfig( "SIMULATE_RECEIVE_
 //!
 // *******************************************************************************************
 
-int nSocket::Read( int8 * buf, int len, nAddress & addr ) const
+int nSocket::Read( nInt8 * buf, int len, nAddress & addr ) const
 {
     tASSERT( IsOpen() );
 
@@ -2456,7 +2465,7 @@ static tSettingItem<REAL> sn_sumulateSendPacketLossConfig( "SIMULATE_SEND_PACKET
 //!
 // *******************************************************************************************
 
-int nSocket::Write( const int8 * buf, int len, const sockaddr * addr, int addrlen ) const
+int nSocket::Write( const nInt8 * buf, int len, const sockaddr * addr, int addrlen ) const
 {
     tASSERT( IsOpen() );
 
@@ -2524,7 +2533,7 @@ int nSocket::Write( const int8 * buf, int len, const sockaddr * addr, int addrle
 //!
 // *******************************************************************************************
 
-int nSocket::Write( const int8 * buf, int len, const nAddress & addr ) const
+int nSocket::Write( const nInt8 * buf, int len, const nAddress & addr ) const
 {
 #ifdef PRINTPACKETS
     con << trueAddress_.ToString() << " >> " << addr.ToString() << "\n";
