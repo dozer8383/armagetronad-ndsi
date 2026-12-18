@@ -10,8 +10,11 @@
 #include <stdio.h>
 #include <nds.h>
 
+#include <filesystem.h>
+
 #include "rRender.h"
 #include "rNDSRender.h"
+#include "rNDSTexture.h"
 
 void sr_glRendererInit();
 
@@ -48,19 +51,36 @@ static void RenderFloorGrid( float x, float y, float side )
     RenderEnd();
 }
 
+static rNDSTexture s_floorTex, s_rimTex, s_fontTex;
+
 static void DrawWalls()
 {
-    // rim walls
-    Color( 0.9f, 0.9f, 0.9f );
+    // textured floor: one quad, texture repeated every 25 units
+    sr_ndsSelectTexture( &s_floorTex );
+    Color( 0.4f, 0.8f, 0.4f );
+    BeginQuads();
+    TexCoord( 0, 0 );   Vertex( 0, 0, -0.1f );
+    TexCoord( 20, 0 );  Vertex( SIZE, 0, -0.1f );
+    TexCoord( 20, 20 ); Vertex( SIZE, SIZE, -0.1f );
+    TexCoord( 0, 20 );  Vertex( 0, SIZE, -0.1f );
+    RenderEnd();
+
+    // rim walls, texture repeated every 50 units along the wall
+    sr_ndsSelectTexture( &s_rimTex );
+    Color( 1, 1, 1 );
     BeginQuads();
     float h = 20;
     float rim[5][2] = { {0,0}, {SIZE,0}, {SIZE,SIZE}, {0,SIZE}, {0,0} };
     for ( int i = 0; i < 4; ++i )
     {
-        Vertex( rim[i][0], rim[i][1], 0 );     Vertex( rim[i+1][0], rim[i+1][1], 0 );
-        Vertex( rim[i+1][0], rim[i+1][1], h ); Vertex( rim[i][0], rim[i][1], h );
+        float u = SIZE / 50;
+        TexCoord( 0, 1 ); Vertex( rim[i][0], rim[i][1], 0 );
+        TexCoord( u, 1 ); Vertex( rim[i+1][0], rim[i+1][1], 0 );
+        TexCoord( u, 0 ); Vertex( rim[i+1][0], rim[i+1][1], h );
+        TexCoord( 0, 0 ); Vertex( rim[i][0], rim[i][1], h );
     }
     RenderEnd();
+    sr_ndsSelectTexture( 0 );
 
     // cycle walls: translucent quad strips
     renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
@@ -116,9 +136,63 @@ static void DrawFan( float t )
     RenderEnd();
 }
 
+// HUD text from the small font atlas (textures/font_s.png): Latin-1 32..255,
+// 16 glyphs per row in 5x9 pixel cells; x, y in -1..1 screen units
+static void DrawText( float x, float y, char const * text )
+{
+    float gw = 5.0f / 128, gh = 9.0f / 96;   // 5x9 screen pixels
+    sr_ndsSelectTexture( &s_fontTex );
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
+    Color( 1, 1, 0.6f );
+    BeginQuads();
+    for ( ; *text; ++text, x += gw )
+    {
+        unsigned char c = *text < 32 ? 32 : *text;
+        float du = 5 / 128.0f, dv = 9 / 128.0f;
+        float u = ( ( c - 32 ) % 16 ) * du, v = ( ( c - 32 ) / 16 ) * dv;
+        TexCoord( u, v + dv );      Vertex( x, y - gh, -0.9f );
+        TexCoord( u + du, v + dv ); Vertex( x + gw, y - gh, -0.9f );
+        TexCoord( u + du, v );      Vertex( x + gw, y, -0.9f );
+        TexCoord( u, v );           Vertex( x, y, -0.9f );
+    }
+    RenderEnd();
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
+    sr_ndsSelectTexture( 0 );
+}
+
+static void DrawHUD()
+{
+    sr_ndsSetWorldScale( 1 );
+    ProjMatrix();
+    IdentityMatrix();
+    ModelMatrix();
+    IdentityMatrix();
+
+    // the whole font atlas, top right, 64x64 px
+    sr_ndsSelectTexture( &s_fontTex );
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
+    Color( 1, 1, 1 );
+    BeginQuads();
+    TexCoord( 0, 1 ); Vertex( 0.5f, 0.33f, -0.9f );
+    TexCoord( 1, 1 ); Vertex( 1.0f, 0.33f, -0.9f );
+    TexCoord( 1, 0 ); Vertex( 1.0f, 1.0f, -0.9f );
+    TexCoord( 0, 0 ); Vertex( 0.5f, 1.0f, -0.9f );
+    RenderEnd();
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
+
+    DrawText( -0.95f, -0.78f, "Armagetron Advanced DS - 5x9 font, 51x21 chars" );
+    DrawText( -0.95f, -0.88f, "abc xyz ABC 0123456789 !?()[]{} <-> 100% ok" );
+}
+
 int main()
 {
     consoleDemoInit();
+    bool fs = nitroFSInit( NULL );
+    // texture VRAM: banks A, B, D (C is the sub screen console); palettes: E
+    vramSetBankA( VRAM_A_TEXTURE );
+    vramSetBankB( VRAM_B_TEXTURE );
+    vramSetBankD( VRAM_D_TEXTURE );
+    vramSetBankE( VRAM_E_TEX_PALETTE );
     videoSetMode( MODE_0_3D );
     glInit();
     glClearColor( 0, 0, 0, 31 );
@@ -127,6 +201,11 @@ int main()
     glViewport( 0, 0, 256, 192 ); // desktop semantics via rNDSGLCompat.h
 
     sr_glRendererInit();
+
+    bool texOk = fs
+        && sr_ndsLoadTexture( "nitro:/textures/floor.ntx", true, true, s_floorTex )
+        && sr_ndsLoadTexture( "nitro:/textures/rim_wall.ntx", true, false, s_rimTex )
+        && sr_ndsLoadTexture( "nitro:/textures/font.ntx", false, false, s_fontTex );
 
     // record the static geometry, exactly as rDisplayList/rDisplayListFiller would
     sr_ndsSetWorldScale( 64 );
@@ -170,6 +249,7 @@ int main()
         unsigned ticks = cpuEndTiming();
 
         DrawFan( t );
+        DrawHUD();
 
         glFlush( 0 );
         swiWaitForVBlank();
@@ -182,6 +262,11 @@ int main()
             printf( "static CPU:  %5lu us   \n", timerTicks2usec( ticks ) );
             printf( "list words: grid %u walls %u  \n",
                     sr_ndsListWords( gridList ), sr_ndsListWords( wallList ) );
+            printf( "nitrofs %d textures %d\n", fs, texOk );
+            printf( "floor %dx%d par %08x pal %04x\n", s_floorTex.width, s_floorTex.height,
+                    s_floorTex.texParam, s_floorTex.palParam );
+            printf( "font  %dx%d par %08x pal %04x\n", s_fontTex.width, s_fontTex.height,
+                    s_fontTex.texParam, s_fontTex.palParam );
         }
         ++frame;
     }

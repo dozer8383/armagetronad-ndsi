@@ -6,8 +6,11 @@ Build pieces
   src/render/rNDSGLCompat.h      desktop-GL compat: glBegin/glEnd, immediate-mode drawing,
                                  matrix calls, viewport and blend/cull enables routed into
                                  the renderer; unsupported state accepted and ignored
+  src/render/rNDSTexture.{h,cpp} .ntx loader: texture VRAM upload, binds recorded into lists
+  ds-port/tools/ntxconv.py       host converter PNG/JPG -> .ntx (DS format, pow2, <=128 px by
+                                 default, palette padded to the format's natural size)
   ds-port/include/aa_config.h    DS configuration
-  ds-port/render-test/           test ROM for the backend (melonDS)
+  ds-port/render-test/           test ROM for the backend (melonDS); builds ds-port/nitrofs
 
 Graphics policy on the DS (deliberately reduced)
   - no texture filtering/mipmaps, no polygon offset, no depth-test toggling, no clip
@@ -25,15 +28,24 @@ Known visual differences from the ignored state (fix only if they matter in play
 
 Compiles for DS (probe, shim mode = pthread stub + host SDL headers)
   134 of 188 client files. The rest: 50 protobuf/abseil, plus:
-  render/rTexture.cpp   texture upload -> libnds glTexImage2D, DS formats, VRAM budget
+  render/rTexture.cpp   switch rSurface/rISurfaceTexture to rNDSTexture (.ntx); needs the
+                        SDL shim for SDL_Surface (gCycle tints cycle textures in RGBA)
   render/rScreen.cpp    SDL/GL video setup -> DS video init
   render/rSysdep.cpp    swap/screenshots -> glFlush + vblank
   render/rFont.cpp      FTGL -> bitmap font only
 
+Textures
+  Game textures (no tutorials) are 187 KB of texels; VRAM banks A, B, D give 384 KB,
+  bank E holds palettes, bank C stays with the sub screen.
+  Formats: fonts A5I3, alpha-gradient color A3I5, binary alpha 16/256 colors with
+  color 0 transparent, opaque gray 16 colors, opaque color 256 colors.
+
 Fonts
-  textures/font.png is 256x256 (16x16 glyphs) and font_s.png 128x128 (8x8 glyphs).
-  On a 256x192 screen even the small one is the most that fits; menus need an
-  8x8 (or 6x8) font and layouts that fit about 32x24 characters.
+  Trunk's rFont is FTGL (TrueType) only; the DS needs a bitmap rFont.
+  textures/font_s.png (128x128): Latin-1 32..255, 16 glyphs per row, 5x9 pixel cells
+  (u = (c-32)%16 * 5/128, v = (c-32)/16 * 9/128). At 1:1 the DS screen fits 51x21
+  characters; the converter maps font.png (10x18 cells, too big) to font_s.png.
+  Verified in the test ROM.
 
 Separate tasks
   Protobuf: protobuf 3.21 runtime for ARM9, regenerate .pb files with protoc 3.21.

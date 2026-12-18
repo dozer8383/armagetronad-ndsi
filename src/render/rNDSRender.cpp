@@ -69,7 +69,12 @@ enum Prim { P_NONE, P_LINES, P_TRIS, P_QUADS, P_LINE_STRIP, P_LINE_LOOP,
 
 float s_worldScale   = 1.0f;
 float s_vertexFactor = 4096.0f;   // (1 << 12) / s_worldScale
+
+// texture state: what is bound and whether texturing is on
 int   s_texW = 0, s_texH = 0;
+u32   s_texParam = 0, s_palParam = 0;
+bool  s_texEnabled = false;
+inline bool TexturingActive() { return s_texEnabled && s_texParam != 0; }
 int   s_polyCount = 0;
 
 const u32 NO_STATE = 0xffffffff;
@@ -110,8 +115,9 @@ struct ndsList
     bool  modelviewAtEnd;
     float worldScale;         // scale the geometry was converted with
     int   polys;              // polygons in the list, for the budget counter
+    bool  changesTexture;     // contains texture binds
 
-    ndsList(): used( false ), changesMode( false ), modelviewAtEnd( true ), worldScale( 1 ), polys( 0 ) {}
+    ndsList(): used( false ), changesMode( false ), modelviewAtEnd( true ), worldScale( 1 ), polys( 0 ), changesTexture( false ) {}
 };
 
 std::vector< ndsList > s_lists; // index = id - 1
@@ -175,6 +181,7 @@ public:
         // hardware switch on (see Emit)
         // (parentheses: the raw libnds functions, not the rNDSGLCompat.h macros)
         (glEnable)( GL_BLEND );
+        (glEnable)( GL_TEXTURE_2D ); // texturing is decided by TEXIMAGE_PARAM
         (glAlphaFunc)( 1 );
     }
 
@@ -312,6 +319,13 @@ public:
 
     bool IsRecording() const { return recording_ != 0; }
 
+    void TextureChanged()
+    {
+        ApplyTexture();
+        if ( recList_ )
+            recList_->changesTexture = true;
+    }
+
     void StartRecording( ndsList & list )
     {
         End();
@@ -320,6 +334,7 @@ public:
 
         list.words.clear();
         list.changesMode = false;
+        list.changesTexture = false;
         list.worldScale = s_worldScale;
         recPolyStart_ = s_polyCount;
         recList_ = &list;
@@ -343,6 +358,15 @@ public:
         modelview_ = savedModelview_;
     }
 
+    // sends the current texture state; TEXIMAGE_PARAM 0 = untextured
+    void ApplyTexture()
+    {
+        End();
+        Cmd1( FIFO_TEX_FORMAT, TexturingActive() ? s_texParam : 0 );
+        if ( TexturingActive() )
+            Cmd1( FIFO_PAL_FORMAT, s_palParam );
+    }
+
     void Replay( ndsList const & list )
     {
         End();
@@ -352,6 +376,7 @@ public:
             packer_.Close();
             recording_->insert( recording_->end(), list.words.begin(), list.words.end() );
             recList_->changesMode |= list.changesMode;
+            recList_->changesTexture |= list.changesTexture;
         }
         else
         {
@@ -361,6 +386,8 @@ public:
         }
         s_polyCount += list.polys;
         lastFmt_ = NO_STATE;
+        if ( list.changesTexture )
+            ApplyTexture(); // the list left its own texture bound
         if ( list.changesMode )
             modelview_ = list.modelviewAtEnd;
     }
@@ -530,7 +557,7 @@ private:
             batchMode_ = mode;
         }
 
-        bool tex = s_texW > 0;
+        bool tex = TexturingActive();
         Out( a, tex );
         Out( b, tex );
         Out( c, tex );
@@ -596,12 +623,21 @@ void sr_ndsApplyWorldScaleToProjection()
         renderer->ScaleMatrix( s_worldScale );
 }
 
-void sr_ndsSetTexture( int width, int height )
+void sr_ndsBindTexture( unsigned int texParam, unsigned int palParam, int width, int height )
 {
-    if ( renderer )
-        renderer->End();
+    s_texParam = texParam;
+    s_palParam = palParam;
     s_texW = width;
     s_texH = height;
+    if ( s_nds )
+        s_nds->TextureChanged();
+}
+
+void sr_ndsEnableTexturing( bool enable )
+{
+    s_texEnabled = enable;
+    if ( s_nds )
+        s_nds->TextureChanged();
 }
 
 int sr_ndsPolygonCount()          { return s_polyCount; }
@@ -732,8 +768,12 @@ void sr_ndsEnable( int cap, bool enable )
             renderer->SetFlag( rRenderer::ALPHA_BLEND, enable );
     }
 
-    // DS control bits; the blend bit stays on, blending is per polygon
-    int hw = cap & 0x00ffffff & ~GL_BLEND;
+    if ( cap & GL_TEXTURE_2D )
+        sr_ndsEnableTexturing( enable );
+
+    // DS control bits; the blend and texture bits stay on, both are decided
+    // per polygon
+    int hw = cap & 0x00ffffff & ~( GL_BLEND | GL_TEXTURE_2D );
     if ( hw )
     {
         if ( enable ) (glEnable)( hw );

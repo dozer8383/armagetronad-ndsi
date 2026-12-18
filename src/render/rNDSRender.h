@@ -40,9 +40,13 @@ float sr_ndsGetWorldScale();
 // call right after the projection matrix has been set up (in projection mode)
 void sr_ndsApplyWorldScaleToProjection();
 
-// DS texture coordinates are in texels, so the backend needs the size of the
-// bound texture. width/height 0 = texturing off.
-void sr_ndsSetTexture( int width, int height );
+// Texture state goes through the command sink, so binds are recorded into
+// display lists like geometry. texParam/palParam are the TEXIMAGE_PARAM and
+// PLTT_BASE words (see rNDSTexture). DS texture coordinates are in texels,
+// so the size of the bound texture is needed too.
+void sr_ndsBindTexture( unsigned int texParam, unsigned int palParam, int width, int height );
+// GL_TEXTURE_2D on/off (rNDSGLCompat routes glEnable/glDisable here)
+void sr_ndsEnableTexturing( bool enable );
 
 // polygons submitted this frame (hardware limit: 2048 polys / 6144 vertices)
 int sr_ndsPolygonCount();

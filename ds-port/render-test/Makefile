@@ -7,5 +7,16 @@ GAME_SUBTITLE	:= rNDSRender
 
 SOURCEDIRS	:= source
 INCLUDEDIRS	:= ../include ../../src ../../src/render ../../src/tools
+NITROFSDIR	:= ../nitrofs
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
+
+# rebuild the ROM when converted assets change (the default rule only
+# depends on the directory, whose mtime ignores overwritten files)
+$(ROM): $(shell find $(NITROFSDIR) -type f 2>/dev/null)
+
+# textures are converted from the game's PNGs by ds-port/tools/ntxconv.py
+$(ROM): $(NITROFSDIR)/textures/font.ntx
+$(NITROFSDIR): $(NITROFSDIR)/textures/font.ntx
+$(NITROFSDIR)/textures/font.ntx: ../tools/ntxconv.py
+	python3 ../tools/ntxconv.py ../../textures $(NITROFSDIR)/textures > /dev/null
