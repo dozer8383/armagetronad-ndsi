@@ -66,6 +66,7 @@ void sr_ndsPushMatrix();
 void sr_ndsPopMatrix();
 void sr_ndsMultMatrix( float const * m );
 void sr_ndsEnable( int cap, bool enable );
+void sr_ndsGetMatrix( GLenum pname, float * m );
 void sr_ndsViewport( int x, int y, int w, int h );
 
 // ---- primitive types for glBegin ----
@@ -118,6 +119,8 @@ void sr_ndsViewport( int x, int y, int w, int h );
 #define GL_CULL_FACE             ( 1 << 24 )
 #define GL_DEPTH_TEST            ( 1 << 25 )
 #define GL_LIGHTING              ( 1 << 26 )
+#define GL_LIGHT0                ( 1 << 26 )
+#define GL_LIGHT1                ( 1 << 26 )
 #define GL_LINE_SMOOTH           ( 1 << 26 )
 #define GL_DITHER                ( 1 << 26 )
 #define GL_POLYGON_OFFSET_FILL   ( 1 << 27 )
@@ -212,6 +215,17 @@ inline void glReadPixels( GLint, GLint, GLsizei w, GLsizei h, GLenum format, GLe
     memset( pixels, 0, w * h * ( format == GL_RGB ? 3 : 4 ) );
 }
 inline void glDrawBuffer( GLenum ) {}
+
+// matrix readback: see sr_ndsGetMatrix (clip matrix as projection, identity modelview)
+#define GL_MODELVIEW_MATRIX  0x0BA6
+#define GL_PROJECTION_MATRIX 0x0BA7
+inline void glGetFloatv( GLenum pname, GLfloat * v ) { sr_ndsGetMatrix( pname, v ); }
+
+// fixed-function lighting is not used: cycles are drawn with flat colors
+#define GL_FRONT_AND_BACK 0x0408
+#define GL_POSITION       0x1203
+inline void glMaterialfv( GLenum, GLenum, GLfloat const * ) {}
+inline void glLightfv( GLenum, GLenum, GLfloat const * ) {}
 // texture filtering doesn't exist on the DS; wrapping is set at upload (rTexture)
 inline void glTexParameteri( GLenum, GLenum, GLint ) {}
 

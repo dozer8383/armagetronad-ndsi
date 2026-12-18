@@ -792,6 +792,25 @@ void sr_ndsViewport( int x, int y, int w, int h )
     (glViewport)( x, y, x2, y2 );
 }
 
+void sr_ndsGetMatrix( GLenum pname, float * m )
+{
+    // The DS can only read back the combined clip matrix (projection *
+    // modelview). It is reported as the projection, with an identity
+    // modelview, so code computing projection * modelview * v gets the
+    // right result. (The world scale cancels out in the product.)
+    for ( int i = 0; i < 16; ++i )
+        m[i] = ( i % 5 == 0 ) ? 1.0f : 0.0f;
+
+    if ( pname != GL_PROJECTION_MATRIX || !s_nds || s_nds->IsRecording() )
+        return;
+
+    s_nds->End();
+    while ( GFX_STATUS & GFX_STATUS_BUSY )
+        ;
+    for ( int i = 0; i < 16; ++i )
+        m[i] = MATRIX_READ_CLIP[i] * ( 1.0f / 4096 );
+}
+
 void sr_ndsLoadIdentity()                          { if ( renderer ) renderer->IdentityMatrix(); }
 void sr_ndsTranslate( float x, float y, float z )  { if ( renderer ) renderer->TranslateMatrix( x, y, z ); }
 void sr_ndsScale( float x, float y, float z )      { if ( renderer ) renderer->ScaleMatrix( x, y, z ); }

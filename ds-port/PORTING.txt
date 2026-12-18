@@ -58,11 +58,10 @@ Video (rNDSSDL.cpp, verified with the test ROM)
   "Nintendo / DS 3D engine"; the game's glFlush() is a no-op (only the swap flushes).
   No threads (SDL_CreateThread fails, mutexes are no-ops), no screenshots/readback.
 
-Compiles for DS (probe, shim mode; no host SDL headers)
-  137 of 188 client files. Left:
-  render/rFont.cpp      FTGL -> bitmap font (font_s.png atlas)
-  50 protobuf/abseil    the generated .pb.h come from the host's protoc (needs abseil);
-                        regenerate them with protoc 3.21.12 (matches the ARM9 library)
+    flags += ['-iquote', ROOT + '/ds-port/gen/protobuf',
+              '-isystem', HERE + '/protobuf-3.21.12/src',
+              '-include', ROOT + '/ds-port/include/nds_mutex.h']
+    srcs = [s.replace('build-host/src/protobuf/', 'ds-port/gen/protobuf/') for s in srcs]
 
 Textures
   Game textures (no tutorials) are 187 KB of texels; VRAM banks A, B, D give 384 KB,
