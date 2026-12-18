@@ -70,6 +70,9 @@
 /* Define to 1 if you have the <inttypes.h> header file. */
 #define HAVE_INTTYPES_H 1
 
+/* libxml2 2.13 for ARM9 (ds-port/tools/build_deps.sh) */
+#define HAVE_LIBXML2 1
+
 
 /* Define to 1 if you have the 'protobuf' library (-lprotobuf). */
 /* #undef HAVE_LIBPROTOBUF */

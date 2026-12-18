@@ -170,7 +170,12 @@ static tSettingItem<tString> conf_res_repo("RESOURCE_REPOSITORY_CLIENT", tResour
 
 tResourceManager::Result tResourceManager::FetchURI(const char* URI, std::ostream& o)
 {
-#ifdef LIBCURL_PROTOCOL_HTTP
+#ifdef __NDS__
+    // DS: no HTTP client yet (a dswifi one would go here); resources not
+    // shipped in the ROM can't be fetched
+    con << "Can't download " << URI << " on the DS yet.\n";
+    return Result::ERROR_Unknown;
+#elif defined(LIBCURL_PROTOCOL_HTTP)
     {
         tCurlLocal handle;
         if (nullptr == handle)

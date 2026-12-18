@@ -62,7 +62,10 @@ public:
     static void ScheduleBackground( T & object, void (T::*function)()  )
     {
         // schedule the task into a background thread
-#if BOOST_VERSION >= 105300
+#if defined(__NDS__)
+        // DS: no threads; run it right away
+        tMemberFunctionRunnerTemplate<T>( object, function ).run();
+#elif BOOST_VERSION >= 105300
         // attributes are not available on all supporting platforms. The version check is inprecise,
         // that is simply the boost version that is in winlibs that has attributes available.
         boost::thread::attributes threadAttributes;
@@ -81,7 +84,11 @@ public:
     }
 private:
     // queue of foreground tasks
+#ifdef __NDS__
+    typedef tLockedQueue< tMemberFunctionRunnerTemplate, std::mutex > Queue; // single threaded
+#else
     typedef tLockedQueue< tMemberFunctionRunnerTemplate, boost::mutex > Queue;
+#endif
     static Queue & Pending()
     {
         static Queue pending;

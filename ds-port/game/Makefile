@@ -1,0 +1,57 @@
+# Armagetron Advanced for the Nintendo DSi (BlocksDS)
+#
+# Prerequisites (outputs are not in git):
+#   ds-port/tools/build_deps.sh   boost headers, libxml2, protobuf (ARM9), protoc
+#   ds-port/tools/genproto.sh     network message sources -> ds-port/gen/protobuf
+#   build-host/                   a configured desktop build tree; supplies the
+#                                 generated tUniversalVariables.h and vParser.cpp
+#
+#   cd ds-port/game && make -j8    ->  armagetronad-dsi.nds
+
+ROOT		:= $(abspath ../..)
+DSPORT		:= $(ROOT)/ds-port
+DEPS		:= $(DSPORT)/deps
+
+NAME		:= armagetronad-dsi
+GAME_TITLE	:= Armagetron Advanced
+GAME_SUBTITLE	:= DSi port
+GAME_AUTHOR	:= armagetronad.org
+
+include sources.mk
+# replaced by DS versions in ds-port/src
+GAME_SOURCES	:= $(filter-out src/thirdparty/scrap/scrap.cpp,$(GAME_SOURCES))
+
+# the template appends sources found in SOURCEDIRS; the game's come from the list
+SOURCEDIRS	:= $(DSPORT)/src
+SOURCES_CPP	:= $(addprefix $(ROOT)/,$(filter %.cpp,$(GAME_SOURCES)))
+SOURCES_C	:= $(addprefix $(ROOT)/,$(filter %.c,$(GAME_SOURCES)))
+
+INCLUDEDIRS	:= $(DSPORT)/include $(DSPORT)/include/compat $(ROOT)/src/thirdparty/scrap \
+		   $(DEPS)/libxml2-arm9/include/libxml2 \
+		   $(DEPS)/protobuf-3.21.12/src \
+		   $(DEPS)/boost-include \
+		   $(ROOT)/build-host/src $(ROOT)/src
+
+# game headers are included with "" from their own directories
+GAME_DIRS	:= tools tools/values resource thirdparty/mathexpr thirdparty/utf8 \
+		   protobuf network render ui thirdparty/shttpd thirdparty/scrap \
+		   engine engine/sound engine/sound/sdl_mixer thirdparty/particles \
+		   tron tron/cockpit tron/zone thirdparty/binreloc
+QUOTEDIRS	:= $(DSPORT)/gen/protobuf $(addprefix $(ROOT)/src/,$(GAME_DIRS)) \
+		   $(ROOT)/build-host/src/tools/values $(ROOT)/build-host/src
+
+DEFINES		:= -DHAVE_CONFIG_H
+
+# the template builds C++ with -fno-exceptions -fno-rtti; the game uses both.
+# -Os: the ARM9 binary has to fit next to the heap.
+CXXFLAGS	:= -std=gnu++17 -fexceptions -frtti -Os -w \
+		   $(addprefix -iquote ,$(QUOTEDIRS)) \
+		   -include $(DSPORT)/include/nds_mutex.h -include pthread.h
+CFLAGS		:= -Os -w
+
+ARM7ELF		= $(BLOCKSDS)/sys/arm7/main_core/arm7_dswifi_maxmod.elf
+LIBS		:= -lxml2 -lprotobuf -ldswifi9 -lmm9 -lnds9
+LIBDIRS		:= $(DEPS)/libxml2-arm9 $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/maxmod
+LDFLAGS		:= -L$(DEPS)/protobuf-arm9
+
+include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
