@@ -231,6 +231,36 @@ static void DrawHUD()
     DrawText( -0.95f, -0.88f, "abc xyz ABC 0123456789 !?()[]{} <-> 100% ok" );
 }
 
+// last few events, for the bottom screen
+static const int logLines = 8;
+static char s_log[logLines][32];
+static int s_logNext = 0;
+
+static void LogEvent( SDL_Event const & e )
+{
+    char * line = s_log[s_logNext];
+    s_logNext = ( s_logNext + 1 ) % logLines;
+    switch ( e.type )
+    {
+    case SDL_KEYDOWN:
+    case SDL_KEYUP:
+        snprintf( line, 32, "%s %s%s sym %s", e.type == SDL_KEYDOWN ? "dn" : "up",
+                  SDL_GetScancodeName( e.key.keysym.scancode ), e.key.repeat ? "*" : "",
+                  SDL_GetKeyName( e.key.keysym.sym ) );
+        break;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP:
+        snprintf( line, 32, "mouse %s %d,%d", e.type == SDL_MOUSEBUTTONDOWN ? "dn" : "up",
+                  int( e.button.x ), int( e.button.y ) );
+        break;
+    case SDL_MOUSEMOTION:
+        snprintf( line, 32, "motion %d,%d", int( e.motion.x ), int( e.motion.y ) );
+        break;
+    default:
+        snprintf( line, 32, "event %lx", (unsigned long)e.type );
+    }
+}
+
 int main()
 {
     consoleDemoInit();
@@ -302,6 +332,11 @@ int main()
         glFlush( 0 );
         swiWaitForVBlank();
 
+        // input through the SDL stand-in, as the game's uInputQueue sees it
+        SDL_Event e;
+        while ( SDL_PollEvent( &e ) )
+            LogEvent( e );
+
         if ( ( frame & 15 ) == 0 )
         {
             printf( "\x1b[0;0H%s mode, frame %4d\n", isDSiMode() ? "DSi" : "DS", frame );
@@ -315,6 +350,10 @@ int main()
                     s_floorTex.texParam, s_floorTex.palParam );
             printf( "font  %dx%d par %08x pal %04x\n", s_fontTex.width, s_fontTex.height,
                     s_fontTex.texParam, s_fontTex.palParam );
+            printf( "SDL_GetTicks %7lu (frame*1000/60 %7d)\n", SDL_GetTicks(), frame * 1000 / 60 );
+            printf( "events (newest last):\n" );
+            for ( int i = 0; i < logLines; ++i )
+                printf( "%-31s\n", s_log[( s_logNext + i ) % logLines] );
         }
         ++frame;
     }

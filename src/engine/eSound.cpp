@@ -46,7 +46,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 #ifdef  HAVE_LIBSDL_MIXER
+#ifdef __NDS__
+#include "rNDSSDL_mixer.h"  // silent placeholder until the maxmod backend
+#else
 #include <SDL_mixer.h>
+#endif
 // static Mix_Music* music = NULL;
 #endif
 

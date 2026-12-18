@@ -27,7 +27,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rSDL.h"
 #ifndef DEDICATED
+#ifdef __NDS__
+#include "rNDSSDL_mixer.h"  // silent placeholder until the maxmod backend
+#else
 #include <SDL_mixer.h>
+#endif
 #else
 // dummy types
 typedef int Mix_Chunk;

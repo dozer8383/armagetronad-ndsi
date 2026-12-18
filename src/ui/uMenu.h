@@ -36,7 +36,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tLocale.h"
 
 #include "rSDL.h"
-#ifndef DEDICATED
+#if !defined(DEDICATED) && !defined(__NDS__)
 #include <SDL_events.h>
 #endif
 

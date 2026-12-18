@@ -114,7 +114,9 @@ static gTutorialBase * sg_tutorial = NULL;
 
 #ifndef DEDICATED
 #include "rSDL.h"
+#ifndef __NDS__
 #include <SDL_thread.h>
+#endif
 
 #ifdef DEBUG
 #ifndef WIN32

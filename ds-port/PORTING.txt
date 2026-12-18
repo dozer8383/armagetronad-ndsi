@@ -8,8 +8,10 @@ Build pieces
                                  the renderer; unsupported state accepted and ignored
   src/render/rNDSTexture.{h,cpp} .ntx images: read, upload (native or RGBA -> direct color),
                                  expand to RGBA, binds recorded into lists
-  src/render/rNDSSDL.{h,cpp}     minimal SDL stand-in (rSDL.h includes it on the DS); so far
-                                 types, version macro, 32 bit RGBA surfaces
+  src/render/rNDSSDL.{h,cpp}     SDL stand-in (rSDL.h includes it on the DS): types, surfaces,
+                                 time, keys/events, init/error, joystick/clipboard/audio stubs
+  src/render/rNDSSDL_mixer.h     silent SDL_mixer placeholder (until maxmod)
+  ds-port/tools/xinput.py        XTEST key/stylus driver for melonDS under Xvfb
   ds-port/tools/ntxconv.py       host converter PNG/JPG -> .ntx (DS format, pow2, <=128 px by
                                  default, palette padded to the format's natural size)
   ds-port/include/aa_config.h    DS configuration
@@ -35,17 +37,29 @@ Textures in the game code (rTexture.cpp, done)
   (gTextureCycle tints pixels): then expand -> ProcessImage -> direct color upload.
   No mipmaps or filter modes; TextureMode <= 0 still turns a group's textures off.
 
-Compiles for DS (probe, shim mode = pthread stub; rSDL.h now gives the DS SDL stand-in)
-  97 of 188 client files. Since the stand-in replaced host SDL headers, the SDL gaps
-  show up; that is the next task:
-  ui/uMenu.h               <SDL_events.h>: SDL_Event/keys (included by most tron files)
-  engine/eSoundMixer.h, sound/*  <SDL_mixer.h>, SDL_INIT_AUDIO -> maxmod
-  engine eCamera/eDisplay/eGameObject, gArmagetron, uInputQueue: SDL_Event
-  tron/gGame.cpp           <SDL_thread.h>;  gArmagetron.cpp <SDL_syswm.h>
-  tools/tConfiguration.cpp <SDL_version.h>
-  sound/sdl_mixer          SDL_GetTicks
-  Rendering left: rScreen.cpp (video init), rSysdep.cpp (swap), rFont.cpp (bitmap font)
-  Plus 38 protobuf/abseil (separate task).
+Input (rNDSSDL.cpp, verified in melonDS)
+  SDL_PumpEvents reads scanKeys/touchRead. D-pad = arrow keys (scancode and keycode).
+  Other buttons: own scancodes SDL_SCANCODE_DS_A.. (240+, names "DS A" -> bindings
+  SCANCODE_DS_A) for in-game bindings, plus a keycode for menus:
+    A=Return  B=Escape  Start=Escape  Select=Tab  X/Y/L/R=none
+  D-pad repeats after 400 ms every 100 ms (repeat flag set; bindings ignore repeats).
+  Stylus = left mouse button + motion in bottom screen pixels.
+  SDL_SetEventFilter works (gArmagetron's filter feeds uInputQueue).
+  Time: ARM9 timer 2 at 32728 Hz (timer 3 = DSWiFi, 0/1 = cpuStartTiming);
+  NDS_GetMicroseconds() for the game clock.
+  TODO: DS default bindings (config loads sdl2/default.cfg; add DS_* binds, e.g.
+  L/R turn, Start = INGAME_MENU, Select = SCORE); text entry (software keyboard).
+
+Compiles for DS (probe, shim mode; no host SDL headers any more)
+  132 of 188 client files. Non-protobuf failures left, all video/window or font:
+  render/rScreen.cpp    SDL window/GL context -> DS video init
+  render/rSysdep.cpp    swap/screenshots/threads -> glFlush + vblank
+  render/rFont.cpp      FTGL -> bitmap font
+  tron/gArmagetron.cpp  SDL_WarpMouseInWindow, SDL_SetWindowIcon
+  tron/gMenus.cpp       display mode list
+  tron/gStuff.cpp       SDL_MinimizeWindow
+  eSound.cpp (boost thread locker) is hidden behind protobuf errors.
+  Plus 50 protobuf/abseil (separate task).
 
 Textures
   Game textures (no tutorials) are 187 KB of texels; VRAM banks A, B, D give 384 KB,

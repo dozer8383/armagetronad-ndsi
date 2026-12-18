@@ -70,7 +70,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #include "rRender.h"
 #include "rSDL.h"
+#ifndef __NDS__
 #include <SDL_syswm.h>
+#endif
 
 static gCommandLineJumpStartAnalyzer sg_jumpStartAnalyzer;
 #endif
