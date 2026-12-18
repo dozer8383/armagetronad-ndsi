@@ -236,7 +236,17 @@
 /* #undef USEPARTICLES */
 
 /* TODO document */
-/* #undef USER_DATA_DIR */
+/* game data and configuration live in the ROM (NitroFS, see
+   ds-port/tools/stage_data.sh); user files on the SD card (DSi slot, or a DLDI card on a DS) */
+#define DATA_DIR "nitro:/data"
+#define CONFIG_DIR "nitro:/config"
+#ifdef __cplusplus
+extern "C"
+#endif
+const char * nds_UserDir( void ); /* sd:/data/armagetronad on the DSi, fat:/... on a DS */
+#define USER_DATA_DIR nds_UserDir()
+#define USER_CONFIG_DIR nds_UserDir()
+#define LEGACY_USER_DATA_DIR USER_DATA_DIR
 
 /* Version number of package */
 #define VERSION "0.4.0_alpha_z624"

@@ -1,0 +1,26 @@
+/* Nintendo DS(i) port: startup hooks called from the game. */
+#ifndef NDS_PORT_H
+#define NDS_PORT_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* First thing in main(): debug console on the bottom screen, exception
+ * handler, file systems (NitroFS for the game data, SD for user files).
+ * Prints a short status report. */
+void nds_Startup( void );
+
+/* Directory for user data and configuration: sd:/data/armagetronad on the
+ * DSi (its SD slot), fat:/data/armagetronad on a DS (DLDI flash card). Also
+ * declared in aa_config.h, where it backs USER_DATA_DIR. */
+const char * nds_UserDir( void );
+
+/* Prints a progress line with the time since startup and the free heap. */
+void nds_Checkpoint( char const * what );
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

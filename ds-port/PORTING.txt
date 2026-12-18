@@ -94,6 +94,26 @@ Fonts (rNDSFont.{h,cpp}, verified in the test ROM)
   (times the world scale). Same trap for any code drawing in pixel units.
   TODO: menu/HUD text sizes are tuned for desktop fonts; layouts need a DS pass.
 
+Game ROM (ds-port/game, verified booting in melonDS DS mode up to the configuration)
+  make [DEBUG=1]   DEBUG links the debug libnds (asserts, stack checks)
+  NitroFS: ds-port/tools/stage_data.sh -> nitrofs/{data,config} from a staged
+  "make install" of build-host (textures converted to .ntx; no music/sound/docs).
+  DATA_DIR nitro:/data, CONFIG_DIR nitro:/config, user dirs nds_UserDir():
+  sd:/data/armagetronad on the DSi, fat:/data/armagetronad on a DS (DLDI).
+  tDirectories skips the executable relocation search on the DS (it hung).
+  Startup (ds-port/src/nds_main.cpp): bottom screen = progress pane (time, free
+  heap, step; NDS_CHECKPOINT in gArmagetron.cpp) + scrolling log; exception
+  handler; terminate handler prints the uncaught exception; atexit halts.
+  Heap: 128 KB at the top of RAM reserved for the stack growing out of DTCM.
+
+  Memory (DS mode, 4 MB): ARM9 image 2.6 MB, ~0.8 MB heap at start. Loading the
+  English strings costs 0.58 MB and 1.5 s; the configuration step then runs out.
+  DS mode can't run the game; the DSi (16 MB) is the target, and melonDS needs DSi
+  BIOS/firmware/NAND dumps for DSi mode.
+
+  melonDS SD for DS mode: mkfatimg <dir> image 65536 4096, then [DLDI] Enable,
+  ImagePath in melonDS.toml (the ROM sees it as fat:).
+
 Separate tasks
   Sound: maxmod backend behind rNDSSDL_mixer.h.
   Text entry: software keyboard for names/chat. DS default key bindings.

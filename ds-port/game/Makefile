@@ -49,9 +49,22 @@ CXXFLAGS	:= -std=gnu++17 -fexceptions -frtti -Os -w \
 		   -include $(DSPORT)/include/nds_mutex.h -include pthread.h
 CFLAGS		:= -Os -w
 
+# game data (ds-port/tools/stage_data.sh)
+NITROFSDIR	:= nitrofs
+
 ARM7ELF		= $(BLOCKSDS)/sys/arm7/main_core/arm7_dswifi_maxmod.elf
+# DEBUG=1: libnds debug build (asserts, stack checks)
+ifeq ($(DEBUG),1)
+LIBS		:= -lxml2 -lprotobuf -ldswifi9 -lmm9 -lnds9d
+else
 LIBS		:= -lxml2 -lprotobuf -ldswifi9 -lmm9 -lnds9
+endif
 LIBDIRS		:= $(DEPS)/libxml2-arm9 $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/maxmod
 LDFLAGS		:= -L$(DEPS)/protobuf-arm9
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
+
+# stage the data if missing; rebuild the ROM when staged files change
+$(NITROFSDIR):
+	$(DSPORT)/tools/stage_data.sh
+$(ROM): $(shell find $(NITROFSDIR) -type f 2>/dev/null)

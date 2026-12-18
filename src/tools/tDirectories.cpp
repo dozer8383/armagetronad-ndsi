@@ -1822,6 +1822,11 @@ static bool ReadDir( tCommandLineParser & parser, tString & target, const char* 
 
 void tDirectoriesCommandLineAnalyzer::DoInitialize( tCommandLineParser & parser )
 {
+#ifdef __NDS__
+    // DS: fixed locations (DATA_DIR etc. in aa_config.h); there is no
+    // executable path to relocate from
+    return;
+#endif
     // Puts the data files in the executable's bundle
     try
     {

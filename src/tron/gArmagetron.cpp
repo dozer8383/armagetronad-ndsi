@@ -67,6 +67,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nSocket.h"
 #include "tRuby.h"
 #include "eLadderLog.h"
+
+#ifdef __NDS__
+// startup and progress report on the bottom screen (ds-port/src/nds_main.c)
+#include "nds_port.h"
+#define NDS_CHECKPOINT( what ) nds_Checkpoint( what )
+#else
+#define NDS_CHECKPOINT( what )
+#endif
 #ifndef DEDICATED
 #include "rRender.h"
 #include "rSDL.h"
@@ -692,6 +700,9 @@ struct SDLSoundCleanup
 }
 
 int main(int argc,char **argv){
+#ifdef __NDS__
+    nds_Startup();
+#endif
     //std::cout << "enter\n";
     //  net_test();
 
@@ -719,8 +730,10 @@ int main(int argc,char **argv){
 
         // analyse command line
         // tERR_MESSAGE( "Analyzing command line." );
+        NDS_CHECKPOINT( "command line..." );
         if ( !commandLine.Analyse(argc, argv) )
             return 0;
+        NDS_CHECKPOINT( "command line" );
 
 
         {
@@ -800,7 +813,9 @@ int main(int argc,char **argv){
         atexit(SDL_Quit);
         // su_KeyInit();
 
+        NDS_CHECKPOINT( "SDL_Init" );
         su_KeyInit();
+        NDS_CHECKPOINT( "keys" );
 
 #ifndef NOJOYSTICK
         if (SDL_InitSubSystem(SDL_INIT_JOYSTICK))
@@ -816,6 +831,7 @@ int main(int argc,char **argv){
 #endif // DEDICATED
 
         // tERR_MESSAGE( "Initializing player data." );
+        NDS_CHECKPOINT( "SDL, input" );
         ePlayer::Init();
 
 #ifdef HAVE_LIBRUBY
@@ -829,10 +845,13 @@ int main(int argc,char **argv){
 #endif
 
         // tERR_MESSAGE( "Loading configuration." );
+        NDS_CHECKPOINT( "players" );
         tLocale::Load("languages.txt");
+        NDS_CHECKPOINT( "languages" );
 
         eLadderLogInitializer ladderlog;
         st_LoadConfig();
+        NDS_CHECKPOINT( "configuration" );
 
         // migrate user configuration from previous versions
         if(sn_configurationSavedInVersion != st_programVersion)
@@ -861,6 +880,7 @@ int main(int argc,char **argv){
 
         //gAICharacter::LoadAll(tString( "aiplayers.cfg" ) );
         gAICharacter::LoadAll( aiPlayersConfig );
+        NDS_CHECKPOINT( "AI players" );
 
         sg_LanguageInit();
         atexit(tLocale::Clear);
@@ -929,7 +949,9 @@ int main(int argc,char **argv){
             SDLSoundCleanup soundInitAndCleanup; // se_SoundInit() now, se_SoundExit() later
 #endif
 
+            NDS_CHECKPOINT( "init display" );
             if (sr_InitDisplay()){
+                NDS_CHECKPOINT( "display" );
 
                 sg_SetIcon();
 
@@ -975,6 +997,7 @@ int main(int argc,char **argv){
                     }
 #endif
 
+                    NDS_CHECKPOINT( "main menu" );
                     MainMenu();
 
                     // remove all players
