@@ -8,6 +8,8 @@ GAME_SUBTITLE	:= rNDSRender
 SOURCEDIRS	:= source
 INCLUDEDIRS	:= ../include ../../src ../../src/render ../../src/tools
 NITROFSDIR	:= ../nitrofs
+# rNDSFont.cpp without the game's texture classes: main.cpp selects the atlas
+DEFINES		:= -DNDS_FONT_STANDALONE
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 

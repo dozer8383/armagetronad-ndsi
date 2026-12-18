@@ -16,6 +16,7 @@
 #include "rNDSRender.h"
 #include "rNDSTexture.h"
 #include "rNDSSDL.h"
+#include "rNDSFont.h"
 
 void sr_glRendererInit();
 
@@ -181,7 +182,7 @@ static void DrawFan( float t )
 
 // HUD text from the small font atlas (textures/font_s.png): Latin-1 32..255,
 // 16 glyphs per row in 5x9 pixel cells; x, y in -1..1 screen units
-static void DrawText( float x, float y, char const * text )
+[[maybe_unused]] static void DrawText( float x, float y, char const * text )
 {
     float gw = 5.0f / 128, gh = 9.0f / 96;   // 5x9 screen pixels
     sr_ndsSelectTexture( &s_fontTex );
@@ -200,6 +201,28 @@ static void DrawText( float x, float y, char const * text )
     }
     RenderEnd();
     renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
+    sr_ndsSelectTexture( 0 );
+}
+
+// the test program's font atlas (the game uses an rFileTexture)
+void sr_ndsSelectFontAtlas()
+{
+    sr_ndsSelectTexture( &s_fontTex );
+}
+
+static void FontLine( float x, float y, int size, char const * utf8 )
+{
+    static FTGLTextureFont font( "unused" );
+    font.FaceSize( size );
+    glPushMatrix();
+    glTranslatef( x, y, 0 );
+    glScalef( 2.0f / 256, 2.0f / 192, 1 );
+    glEnable( GL_TEXTURE_2D );
+    glEnable( GL_BLEND );
+    glColor4f( 1, 1, 0.5f, 1 );
+    font.Render( utf8 );
+    glDisable( GL_BLEND );
+    glPopMatrix();
     sr_ndsSelectTexture( 0 );
 }
 
@@ -227,8 +250,10 @@ static void DrawHUD()
     TexQuad( &s_cycleTex,  -1.0f, 0.0f, -0.625f, 0.5f );
     TexQuad( &s_cycleTint, -0.6f, 0.0f, -0.225f, 0.5f );
 
-    DrawText( -0.95f, -0.78f, "Armagetron Advanced DS - 5x9 font, 51x21 chars" );
-    DrawText( -0.95f, -0.88f, "abc xyz ABC 0123456789 !?()[]{} <-> 100% ok" );
+    // text through the DS FTFont, set up the way rFontContainer::Render does
+    FontLine( -0.95f, -0.62f, 18, "FTFont 2x: Tron!" );
+    FontLine( -0.95f, -0.78f, 9, "FTFont 1x: Gr\xc3\xbc\xc3\x9f\x65, Tron! 0123456789" );
+    FontLine( -0.95f, -0.90f, 9, "UTF-8: \xc3\xa4\xc3\xb6\xc3\xbc \xc3\x84 \xe2\x82\xac=? [x]" );
 }
 
 // last few events, for the bottom screen

@@ -58,10 +58,23 @@ Video (rNDSSDL.cpp, verified with the test ROM)
   "Nintendo / DS 3D engine"; the game's glFlush() is a no-op (only the swap flushes).
   No threads (SDL_CreateThread fails, mutexes are no-ops), no screenshots/readback.
 
-    flags += ['-iquote', ROOT + '/ds-port/gen/protobuf',
-              '-isystem', HERE + '/protobuf-3.21.12/src',
-              '-include', ROOT + '/ds-port/include/nds_mutex.h']
-    srcs = [s.replace('build-host/src/protobuf/', 'ds-port/gen/protobuf/') for s in srcs]
+Protobuf
+  ds-port/tools/genproto.sh builds protoc 3.21.12 for the host (from
+  ds-probe/protobuf-3.21.12, once) and generates ds-port/gen/protobuf/*.pb.{h,cc}
+  (not in git). The host build keeps using the system protoc. The runtime is the
+  ARM9 libprotobuf.a from ds-probe/build_pb.sh, headers protobuf-3.21.12/src.
+  ds-port/include/nds_mutex.h (force-included): no-op std::mutex/recursive_mutex,
+  BlocksDS libstdc++ has no gthreads.
+  protobuf's int32 is long on ARM newlib: nProtoBuf.cpp casts to int for the stream.
+
+Matrix readback / lighting (rNDSGLCompat.h)
+  glGetFloatv(GL_PROJECTION_MATRIX) returns the DS clip matrix (projection*modelview),
+  GL_MODELVIEW_MATRIX identity; enough for gCycle's name signs. Fixed-function
+  lighting (glLightfv/glMaterialfv, GL_LIGHT0/1) is ignored: flat cycles for now.
+
+Compiles for DS (probe, shim mode)
+  188 of 188 client files. Next: the game ROM build (Makefile, link).
+  (Dedicated variant: eSoundMixer.cpp needs SDL audio; a DS server is not a goal.)
 
 Textures
   Game textures (no tutorials) are 187 KB of texels; VRAM banks A, B, D give 384 KB,
@@ -69,13 +82,18 @@ Textures
   Formats: fonts A5I3, alpha-gradient color A3I5, binary alpha 16/256 colors with
   color 0 transparent, opaque gray 16 colors, opaque color 256 colors.
 
-Fonts
-  Trunk's rFont is FTGL (TrueType) only; the DS needs a bitmap rFont.
-  textures/font_s.png (128x128): Latin-1 32..255, 16 glyphs per row, 5x9 pixel cells
-  (u = (c-32)%16 * 5/128, v = (c-32)/16 * 9/128). At 1:1 the DS screen fits 51x21
-  characters; the converter maps font.png (10x18 cells, too big) to font_s.png.
-  Verified in the test ROM.
+Fonts (rNDSFont.{h,cpp}, verified in the test ROM)
+  FTFont stand-in behind FTGL's interface (Advance, BBox, Render, LineHeight,
+  FaceSize); rFont.cpp only swaps the include, pins FONT_TYPE to texture and drops
+  glRasterPos; rFont.h takes the UTF-8 string path on the DS.
+  Atlas: textures/font_s.png (128x128; font.png converts to it): Latin-1 32..255,
+  16 glyphs per row, 5x9 pixel cells, baseline 7 px from the cell top. Glyphs are
+  drawn at whole multiples of 9 px; UTF-8 is decoded to Latin-1 (others '?').
+  At 1:1 the screen fits 51x21 characters.
+  DS vertices only reach +-8 (4.12): the font emits pixels/128 under a x128 matrix
+  (times the world scale). Same trap for any code drawing in pixel units.
+  TODO: menu/HUD text sizes are tuned for desktop fonts; layouts need a DS pass.
 
 Separate tasks
-  Protobuf: protobuf 3.21 runtime for ARM9, regenerate .pb files with protoc 3.21.
-  SDL: input, window, timing -> libnds.
+  Sound: maxmod backend behind rNDSSDL_mixer.h.
+  Text entry: software keyboard for names/chat. DS default key bindings.

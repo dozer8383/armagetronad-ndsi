@@ -37,7 +37,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rRender.h"
 #include "rTexture.h"
 
-#ifdef HAVE_FTGL_FTGL_H
+#ifdef __NDS__
+// bitmap font with FTGL's interface (font_s atlas)
+#include "rNDSFont.h"
+#elif defined(HAVE_FTGL_FTGL_H)
 // single include. practical.
 #include <FTGL/ftgl.h>
 #elif defined(HAVE_FTGL_H)
@@ -56,7 +59,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //#include <SDL>
 
 #include "utf8.h"
+#ifndef __NDS__
 #include <iconv.h>
+#endif
 #include <errno.h>
 
 
@@ -163,6 +168,11 @@ void sr_utf8216(tString const &in, std::wstring &out) {
 #endif // FTGL_HAS_UTF8
 
 int sr_fontType = sr_fontTexture;
+#ifdef __NDS__
+// the DS bitmap font always draws like FTGL's texture font (in pixel units
+// under a scaled matrix); FONT_TYPE is pinned in rFontContainer::Render
+#define glRasterPos2f( x, y ) ( (void)0 )
+#endif
 static tConfItem< int > sr_fontTypeConf( "FONT_TYPE", sr_fontType, &sr_ReloadFont);
 
 bool restrictLineHeight( float const &newValue )
@@ -195,6 +205,9 @@ public:
     }
     void Render(FTGL_STRING const &str, float height, tCoord const &where) {
         //std::cerr << "len: " << str.size() << std::endl;
+#ifdef __NDS__
+        sr_fontType = sr_fontTexture;
+#endif
         if(sr_fontType >= sr_fontTexture) {
             glPushMatrix();
             glTranslatef(where.x, where.y, 0.);
