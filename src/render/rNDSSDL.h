@@ -349,4 +349,107 @@ int  SDL_BuildAudioCVT( SDL_AudioCVT * cvt, SDL_AudioFormat srcFormat, Uint8 src
 int  SDL_ConvertAudio( SDL_AudioCVT * cvt );
 void SDL_PauseAudio( int pause );
 
+// ---- video: one fixed 256x192 "window" = the top screen ----
+//
+// SDL_GL_CreateContext sets up the 3D hardware (VRAM banks, glInit);
+// SDL_GL_SwapWindow flushes the geometry and waits for vblank.
+
+#define NDS_SCREEN_WIDTH  256
+#define NDS_SCREEN_HEIGHT 192
+
+struct SDL_Window;
+typedef void * SDL_GLContext;
+
+struct SDL_Rect { int x, y, w, h; };
+
+struct SDL_DisplayMode
+{
+    Uint32 format;
+    int w, h, refresh_rate;
+    void * driverdata;
+};
+
+enum SDL_WindowFlags
+{
+    SDL_WINDOW_FULLSCREEN = 0x1, SDL_WINDOW_OPENGL = 0x2, SDL_WINDOW_SHOWN = 0x4,
+    SDL_WINDOW_HIDDEN = 0x8, SDL_WINDOW_BORDERLESS = 0x10, SDL_WINDOW_RESIZABLE = 0x20,
+    SDL_WINDOW_MINIMIZED = 0x40, SDL_WINDOW_MAXIMIZED = 0x80, SDL_WINDOW_INPUT_FOCUS = 0x200,
+    SDL_WINDOW_FULLSCREEN_DESKTOP = SDL_WINDOW_FULLSCREEN | 0x1000,
+    SDL_WINDOW_ALLOW_HIGHDPI = 0x2000
+};
+
+#define SDL_WINDOWPOS_UNDEFINED 0x1FFF0000
+#define SDL_WINDOWPOS_CENTERED  0x2FFF0000
+#define SDL_WINDOWPOS_CENTERED_DISPLAY( X ) ( SDL_WINDOWPOS_CENTERED | ( X ) )
+
+enum SDL_GLattr
+{
+    SDL_GL_RED_SIZE, SDL_GL_GREEN_SIZE, SDL_GL_BLUE_SIZE, SDL_GL_ALPHA_SIZE,
+    SDL_GL_BUFFER_SIZE, SDL_GL_DOUBLEBUFFER, SDL_GL_DEPTH_SIZE, SDL_GL_STENCIL_SIZE
+};
+
+int  SDL_GetNumVideoDisplays( void );
+int  SDL_GetNumDisplayModes( int displayIndex );
+int  SDL_GetDisplayMode( int displayIndex, int modeIndex, SDL_DisplayMode * mode );
+int  SDL_GetDesktopDisplayMode( int displayIndex, SDL_DisplayMode * mode );
+int  SDL_GetCurrentDisplayMode( int displayIndex, SDL_DisplayMode * mode );
+SDL_DisplayMode * SDL_GetClosestDisplayMode( int displayIndex, SDL_DisplayMode const * mode,
+                                             SDL_DisplayMode * closest );
+int  SDL_GetDisplayBounds( int displayIndex, SDL_Rect * rect );
+
+SDL_Window * SDL_CreateWindow( char const * title, int x, int y, int w, int h, Uint32 flags );
+void   SDL_DestroyWindow( SDL_Window * window );
+Uint32 SDL_GetWindowFlags( SDL_Window * window );
+int  SDL_GetWindowDisplayIndex( SDL_Window * window );
+int  SDL_GetWindowDisplayMode( SDL_Window * window, SDL_DisplayMode * mode );
+int  SDL_SetWindowDisplayMode( SDL_Window * window, SDL_DisplayMode const * mode );
+int  SDL_SetWindowFullscreen( SDL_Window * window, Uint32 flags );
+void SDL_GetWindowSize( SDL_Window * window, int * w, int * h );
+void SDL_SetWindowSize( SDL_Window * window, int w, int h );
+void SDL_GetWindowPosition( SDL_Window * window, int * x, int * y );
+void SDL_SetWindowPosition( SDL_Window * window, int x, int y );
+void SDL_SetWindowTitle( SDL_Window * window, char const * title );
+void SDL_SetWindowIcon( SDL_Window * window, SDL_Surface * icon );
+void SDL_SetWindowResizable( SDL_Window * window, SDL_bool resizable );
+void SDL_MinimizeWindow( SDL_Window * window );
+void SDL_MaximizeWindow( SDL_Window * window );
+void SDL_RestoreWindow( SDL_Window * window );
+void SDL_WarpMouseInWindow( SDL_Window * window, int x, int y );
+
+int  SDL_GL_SetAttribute( SDL_GLattr attr, int value );
+int  SDL_GL_GetAttribute( SDL_GLattr attr, int * value );
+SDL_GLContext SDL_GL_CreateContext( SDL_Window * window );
+void SDL_GL_DeleteContext( SDL_GLContext context );
+void SDL_GL_GetDrawableSize( SDL_Window * window, int * w, int * h );
+int  SDL_GL_SetSwapInterval( int interval );
+void SDL_GL_SwapWindow( SDL_Window * window );
+void * SDL_GL_GetProcAddress( char const * proc );   // always NULL
+
+// ---- version ----
+
+struct SDL_version { Uint8 major, minor, patch; };
+#define SDL_VERSION( x ) { ( x )->major = SDL_MAJOR_VERSION; ( x )->minor = SDL_MINOR_VERSION; ( x )->patch = SDL_PATCHLEVEL; }
+void SDL_GetVersion( SDL_version * ver );
+
+// ---- pixel formats / images ----
+
+#define SDL_PIXELFORMAT_RGB555 0x15130F02u   // what the DS displays
+SDL_bool SDL_PixelFormatEnumToMasks( Uint32 format, int * bpp, Uint32 * Rmask, Uint32 * Gmask,
+                                     Uint32 * Bmask, Uint32 * Amask );
+int SDL_SaveBMP( SDL_Surface * surface, char const * file );   // fails: -1
+
+// ---- threads: none (single threaded; mutexes are no-ops) ----
+
+struct SDL_mutex;
+struct SDL_Thread;
+typedef int ( *SDL_ThreadFunction )( void * data );
+SDL_mutex * SDL_CreateMutex( void );     // a dummy, never NULL
+void SDL_DestroyMutex( SDL_mutex * mutex );
+int  SDL_LockMutex( SDL_mutex * mutex );
+int  SDL_UnlockMutex( SDL_mutex * mutex );
+#define SDL_mutexP( m ) SDL_LockMutex( m )
+#define SDL_mutexV( m ) SDL_UnlockMutex( m )
+SDL_Thread * SDL_CreateThread( SDL_ThreadFunction fn, char const * name, void * data ); // fails: NULL
+void SDL_WaitThread( SDL_Thread * thread, int * status );
+
 #endif

@@ -50,9 +50,12 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include <memory>
 
 #ifndef DEDICATED
+#ifndef __NDS__
 #include "SDL_thread.h"
 #include "SDL_mutex.h"
+#endif
 
+#ifndef __NDS__ // DS: no libpng; screenshots are off for now
 //#ifndef WIN32
 //#define PNG_SCREENSHOT
 //#else
@@ -60,6 +63,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define PNG_SCREENSHOT
 //#endif
 //#endif
+#endif // __NDS__
 
 #ifdef PNG_SCREENSHOT
 #include <png.h>

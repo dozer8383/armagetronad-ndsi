@@ -180,6 +180,38 @@ inline void glColorMask( GLboolean, GLboolean, GLboolean, GLboolean ) {}
 inline void glClipPlane( GLenum, GLdouble const * ) {}
 inline void glClear( unsigned int ) {}
 inline void glFinish() {}
+#include <string.h>
+// glFlush( 0 ) is libnds' buffer swap; the game's glFlush() only means
+// "submit", which the DS does anyway. The swap is in SDL_GL_SwapWindow.
+inline void glFlush() {}
+
+// queries: the renderer identifies itself; rScreen matches vendor strings
+#define GL_VENDOR     0x1F00
+#define GL_RENDERER   0x1F01
+#define GL_VERSION    0x1F02
+#define GL_EXTENSIONS 0x1F03
+inline GLubyte const * glGetString( GLenum name )
+{
+    char const * s = "";
+    switch ( name )
+    {
+    case GL_VENDOR:   s = "Nintendo"; break;
+    case GL_RENDERER: s = "DS 3D engine (BlocksDS videoGL)"; break;
+    case GL_VERSION:  s = "1.1 NDS"; break;
+    default: break;
+    }
+    return reinterpret_cast< GLubyte const * >( s );
+}
+
+// no frame buffer readback (screenshots, motion blur): black pixels
+#define GL_UNSIGNED_BYTE 0x1401
+#define GL_FRONT         0x0404
+#define GL_BACK          0x0405
+inline void glReadPixels( GLint, GLint, GLsizei w, GLsizei h, GLenum format, GLenum, void * pixels )
+{
+    memset( pixels, 0, w * h * ( format == GL_RGB ? 3 : 4 ) );
+}
+inline void glDrawBuffer( GLenum ) {}
 // texture filtering doesn't exist on the DS; wrapping is set at upload (rTexture)
 inline void glTexParameteri( GLenum, GLenum, GLint ) {}
 

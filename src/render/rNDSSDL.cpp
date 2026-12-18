@@ -509,4 +509,201 @@ int SDL_BuildAudioCVT( SDL_AudioCVT * cvt, SDL_AudioFormat, Uint8, int, SDL_Audi
 int  SDL_ConvertAudio( SDL_AudioCVT * ) { return -1; }
 void SDL_PauseAudio( int ) {}
 
+// ---------------------------------------------------------------- video
+
+struct SDL_Window
+{
+    Uint32 flags;
+};
+
+static SDL_Window sr_window = { 0 };
+static bool sr_windowExists = false;
+static bool sr_glInitialized = false;
+
+static void sr_FillMode( SDL_DisplayMode * mode )
+{
+    mode->format = SDL_PIXELFORMAT_RGB555;
+    mode->w = NDS_SCREEN_WIDTH;
+    mode->h = NDS_SCREEN_HEIGHT;
+    mode->refresh_rate = 60;
+    mode->driverdata = 0;
+}
+
+int SDL_GetNumVideoDisplays( void ) { return 1; }
+int SDL_GetNumDisplayModes( int ) { return 1; }
+
+int SDL_GetDisplayMode( int display, int modeIndex, SDL_DisplayMode * mode )
+{
+    if ( display != 0 || modeIndex != 0 )
+        return SDL_SetError( "no such display mode" );
+    sr_FillMode( mode );
+    return 0;
+}
+
+int SDL_GetDesktopDisplayMode( int display, SDL_DisplayMode * mode ) { return SDL_GetDisplayMode( display, 0, mode ); }
+int SDL_GetCurrentDisplayMode( int display, SDL_DisplayMode * mode ) { return SDL_GetDisplayMode( display, 0, mode ); }
+
+SDL_DisplayMode * SDL_GetClosestDisplayMode( int, SDL_DisplayMode const *, SDL_DisplayMode * closest )
+{
+    sr_FillMode( closest );
+    return closest;
+}
+
+int SDL_GetDisplayBounds( int, SDL_Rect * rect )
+{
+    rect->x = rect->y = 0;
+    rect->w = NDS_SCREEN_WIDTH;
+    rect->h = NDS_SCREEN_HEIGHT;
+    return 0;
+}
+
+SDL_Window * SDL_CreateWindow( char const *, int, int, int, int, Uint32 flags )
+{
+    if ( sr_windowExists )
+    {
+        SDL_SetError( "the DS has only one window" );
+        return 0;
+    }
+    sr_windowExists = true;
+    // always fullscreen and visible, whatever was asked for
+    sr_window.flags = ( flags & ( SDL_WINDOW_OPENGL ) ) | SDL_WINDOW_FULLSCREEN
+                    | SDL_WINDOW_SHOWN | SDL_WINDOW_INPUT_FOCUS;
+    return &sr_window;
+}
+
+void SDL_DestroyWindow( SDL_Window * window )
+{
+    if ( window == &sr_window )
+        sr_windowExists = false;
+}
+
+Uint32 SDL_GetWindowFlags( SDL_Window * window ) { return window ? window->flags : 0; }
+int  SDL_GetWindowDisplayIndex( SDL_Window * ) { return 0; }
+int  SDL_GetWindowDisplayMode( SDL_Window *, SDL_DisplayMode * mode ) { sr_FillMode( mode ); return 0; }
+int  SDL_SetWindowDisplayMode( SDL_Window *, SDL_DisplayMode const * ) { return 0; }
+int  SDL_SetWindowFullscreen( SDL_Window *, Uint32 ) { return 0; }
+
+void SDL_GetWindowSize( SDL_Window *, int * w, int * h )
+{
+    if ( w ) *w = NDS_SCREEN_WIDTH;
+    if ( h ) *h = NDS_SCREEN_HEIGHT;
+}
+
+void SDL_SetWindowSize( SDL_Window *, int, int ) {}
+
+void SDL_GetWindowPosition( SDL_Window *, int * x, int * y )
+{
+    if ( x ) *x = 0;
+    if ( y ) *y = 0;
+}
+
+void SDL_SetWindowPosition( SDL_Window *, int, int ) {}
+void SDL_SetWindowTitle( SDL_Window *, char const * ) {}
+void SDL_SetWindowIcon( SDL_Window *, SDL_Surface * ) {}
+void SDL_SetWindowResizable( SDL_Window *, SDL_bool ) {}
+void SDL_MinimizeWindow( SDL_Window * ) {}
+void SDL_MaximizeWindow( SDL_Window * ) {}
+void SDL_RestoreWindow( SDL_Window * ) {}
+void SDL_WarpMouseInWindow( SDL_Window *, int, int ) {}
+
+int SDL_GL_SetAttribute( SDL_GLattr, int ) { return 0; }
+
+int SDL_GL_GetAttribute( SDL_GLattr attr, int * value )
+{
+    switch ( attr )
+    {
+    case SDL_GL_RED_SIZE:
+    case SDL_GL_GREEN_SIZE:
+    case SDL_GL_BLUE_SIZE:   *value = 5; break;  // 18 bit rendering, 15 bit output
+    case SDL_GL_ALPHA_SIZE:  *value = 5; break;
+    case SDL_GL_BUFFER_SIZE: *value = 16; break;
+    case SDL_GL_DOUBLEBUFFER:*value = 1; break;
+    case SDL_GL_DEPTH_SIZE:  *value = 24; break; // 24 bit Z (or W)
+    default:                 *value = 0; break;
+    }
+    return 0;
+}
+
+SDL_GLContext SDL_GL_CreateContext( SDL_Window * window )
+{
+    if ( !window )
+    {
+        SDL_SetError( "no window" );
+        return 0;
+    }
+
+    if ( !sr_glInitialized )
+    {
+        sr_glInitialized = true;
+
+        // 3D on the main engine, top screen. Texture VRAM: banks A, B, D
+        // (384 KB); texture palettes: bank E. Bank C stays with the sub
+        // screen (console).
+        vramSetBankA( VRAM_A_TEXTURE );
+        vramSetBankB( VRAM_B_TEXTURE );
+        vramSetBankD( VRAM_D_TEXTURE );
+        vramSetBankE( VRAM_E_TEX_PALETTE );
+        videoSetMode( MODE_0_3D );
+        lcdMainOnTop();
+
+        glInit();
+        glClearColor( 0, 0, 0, 31 );
+        glClearPolyID( 63 );
+        glClearDepth( GL_MAX_DEPTH );
+        glViewport( 0, 0, NDS_SCREEN_WIDTH - 1, NDS_SCREEN_HEIGHT - 1 );
+    }
+    return &sr_window;
+}
+
+void SDL_GL_DeleteContext( SDL_GLContext ) {}
+
+void SDL_GL_GetDrawableSize( SDL_Window * window, int * w, int * h )
+{
+    SDL_GetWindowSize( window, w, h );
+}
+
+int SDL_GL_SetSwapInterval( int interval ) { return interval == 1 ? 0 : -1; }
+
+void SDL_GL_SwapWindow( SDL_Window * )
+{
+    // the geometry engine swaps at the next vblank
+    glFlush( 0 );
+    swiWaitForVBlank();
+}
+
+void * SDL_GL_GetProcAddress( char const * ) { return 0; }
+
+void SDL_GetVersion( SDL_version * ver ) { SDL_VERSION( ver ); }
+
+SDL_bool SDL_PixelFormatEnumToMasks( Uint32 format, int * bpp, Uint32 * Rmask, Uint32 * Gmask,
+                                     Uint32 * Bmask, Uint32 * Amask )
+{
+    if ( format != SDL_PIXELFORMAT_RGB555 )
+        return SDL_FALSE;
+    *bpp = 15;
+    *Rmask = 0x001f;
+    *Gmask = 0x03e0;
+    *Bmask = 0x7c00;
+    *Amask = 0;
+    return SDL_TRUE;
+}
+
+int SDL_SaveBMP( SDL_Surface *, char const * ) { return SDL_SetError( "no screenshots on the DS" ); }
+
+// ---------------------------------------------------------------- threads
+
+struct SDL_mutex { int dummy; };
+static SDL_mutex sr_mutex;
+
+SDL_mutex * SDL_CreateMutex( void ) { return &sr_mutex; }
+void SDL_DestroyMutex( SDL_mutex * ) {}
+int  SDL_LockMutex( SDL_mutex * ) { return 0; }
+int  SDL_UnlockMutex( SDL_mutex * ) { return 0; }
+SDL_Thread * SDL_CreateThread( SDL_ThreadFunction, char const *, void * )
+{
+    SDL_SetError( "no threads on the DS" );
+    return 0;
+}
+void SDL_WaitThread( SDL_Thread *, int * status ) { if ( status ) *status = -1; }
+
 #endif

@@ -265,16 +265,9 @@ int main()
 {
     consoleDemoInit();
     bool fs = nitroFSInit( NULL );
-    // texture VRAM: banks A, B, D (C is the sub screen console); palettes: E
-    vramSetBankA( VRAM_A_TEXTURE );
-    vramSetBankB( VRAM_B_TEXTURE );
-    vramSetBankD( VRAM_D_TEXTURE );
-    vramSetBankE( VRAM_E_TEX_PALETTE );
-    videoSetMode( MODE_0_3D );
-    glInit();
-    glClearColor( 0, 0, 0, 31 );
-    glClearPolyID( 63 );
-    glClearDepth( GL_MAX_DEPTH );
+    // video setup the way rScreen does it, through the SDL stand-in
+    SDL_Window * window = SDL_CreateWindow( "", 0, 0, 640, 480, SDL_WINDOW_OPENGL );
+    SDL_GLContext context = SDL_GL_CreateContext( window );
     glViewport( 0, 0, 256, 192 ); // desktop semantics via rNDSGLCompat.h
 
     sr_glRendererInit();
@@ -329,8 +322,7 @@ int main()
         DrawFan( t );
         DrawHUD();
 
-        glFlush( 0 );
-        swiWaitForVBlank();
+        SDL_GL_SwapWindow( window );
 
         // input through the SDL stand-in, as the game's uInputQueue sees it
         SDL_Event e;
@@ -350,6 +342,7 @@ int main()
                     s_floorTex.texParam, s_floorTex.palParam );
             printf( "font  %dx%d par %08x pal %04x\n", s_fontTex.width, s_fontTex.height,
                     s_fontTex.texParam, s_fontTex.palParam );
+            printf( "window %d context %d (SDL)  \n", window != 0, context != 0 );
             printf( "SDL_GetTicks %7lu (frame*1000/60 %7d)\n", SDL_GetTicks(), frame * 1000 / 60 );
             printf( "events (newest last):\n" );
             for ( int i = 0; i < logLines; ++i )

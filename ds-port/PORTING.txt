@@ -50,16 +50,19 @@ Input (rNDSSDL.cpp, verified in melonDS)
   TODO: DS default bindings (config loads sdl2/default.cfg; add DS_* binds, e.g.
   L/R turn, Start = INGAME_MENU, Select = SCORE); text entry (software keyboard).
 
-Compiles for DS (probe, shim mode; no host SDL headers any more)
-  132 of 188 client files. Non-protobuf failures left, all video/window or font:
-  render/rScreen.cpp    SDL window/GL context -> DS video init
-  render/rSysdep.cpp    swap/screenshots/threads -> glFlush + vblank
-  render/rFont.cpp      FTGL -> bitmap font
-  tron/gArmagetron.cpp  SDL_WarpMouseInWindow, SDL_SetWindowIcon
-  tron/gMenus.cpp       display mode list
-  tron/gStuff.cpp       SDL_MinimizeWindow
-  eSound.cpp (boost thread locker) is hidden behind protobuf errors.
-  Plus 50 protobuf/abseil (separate task).
+Video (rNDSSDL.cpp, verified with the test ROM)
+  One window = the top screen, 256x192, always fullscreen and shown; one display mode.
+  SDL_GL_CreateContext does the hardware setup (VRAM A/B/D textures, E palettes,
+  MODE_0_3D, glInit, clear values); SDL_GL_SwapWindow = glFlush(0) + vblank wait.
+  rScreen.cpp's SDL 2 path runs unchanged on these stubs. glGetString identifies
+  "Nintendo / DS 3D engine"; the game's glFlush() is a no-op (only the swap flushes).
+  No threads (SDL_CreateThread fails, mutexes are no-ops), no screenshots/readback.
+
+Compiles for DS (probe, shim mode; no host SDL headers)
+  137 of 188 client files. Left:
+  render/rFont.cpp      FTGL -> bitmap font (font_s.png atlas)
+  50 protobuf/abseil    the generated .pb.h come from the host's protoc (needs abseil);
+                        regenerate them with protoc 3.21.12 (matches the ARM9 library)
 
 Textures
   Game textures (no tutorials) are 187 KB of texels; VRAM banks A, B, D give 384 KB,
