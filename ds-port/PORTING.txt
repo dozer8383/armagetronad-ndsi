@@ -1,0 +1,41 @@
+Nintendo DSi port (BlocksDS) - status notes
+===========================================
+
+Build pieces
+  src/render/rNDSRender.{h,cpp}  rRenderer backend + display lists (packed GXFIFO streams)
+  src/render/rNDSGLCompat.h      desktop-GL compat: immediate-mode vertex/color/texcoord and
+                                 matrix calls routed into the renderer; unsupported state
+                                 (depth mask/func, blend func, front face, cull/depth
+                                 enables, normals) accepted and ignored
+  ds-port/include/aa_config.h    DS configuration
+  ds-port/render-test/           test ROM for the backend (melonDS)
+
+Graphics policy on the DS (deliberately reduced)
+  - no texture filtering/mipmaps, no polygon offset, no depth-test toggling
+  - only src-alpha blending (additive blending becomes normal blending)
+  - sky: none (black clear color); floor: line grid at most; no floor mirror
+  - static geometry goes through rDisplayList, which records fixed-point command streams
+
+Compiles for DS (probe, shim mode = pthread stub + host SDL headers)
+  eDisplay.cpp, rDisplayList.cpp, rNDSRender.cpp, and 121 of 188 client files in total.
+
+Remaining non-protobuf failures (first error per file, 18 files)
+  engine/eCamera.cpp            glColorMask
+  render/rConsoleGraph.cpp      glRectf
+  ui/uMenu.cpp                  glRectf
+  render/rFont.cpp              FTGL (use the bitmap font path)
+  render/rModel.cpp             vertex arrays (GL_FLOAT)
+  render/rScreen.cpp            texture filter modes, SDL/GL setup -> DS video init
+  render/rSysdep.cpp            screenshots / swap -> glFlush + vblank
+  render/rTexture.cpp           texture upload -> libnds glTexImage2D, DS formats
+  render/rViewport.cpp          GLsizei/glViewport
+  tron/cockpit/cCamview.cpp     GL_DEPTH_BUFFER_BIT (glClear)
+  tron/cockpit/cCockpit.cpp     GLsizei
+  tron/cockpit/cMap.cpp         GLdouble
+  tron/cockpit/cRectangle.cpp   GL_GREATER (alpha func)
+  tron/gFloor.cpp               glLoadMatrixf (menu background)
+  tron/gMenus.cpp               GL_NEAREST
+  tron/gArmagetron.cpp, gGame.cpp   'typedef char int8' clashes with libnds
+  network/nSocket.cpp           gai_strerror missing in dswifi
+  Protobuf (49 files) is a separate task: protobuf 3.21 runtime, regenerate .pb files.
+  SDL (input, window, timing) is a separate task.

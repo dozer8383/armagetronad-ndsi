@@ -39,6 +39,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 typedef float GLfloat;
 typedef unsigned char GLubyte;
 typedef unsigned int GLuint;
+#include "rNDSGLCompat.h"
 
 #elif !defined(DEDICATED)
 

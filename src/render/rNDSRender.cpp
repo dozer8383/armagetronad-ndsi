@@ -655,6 +655,39 @@ unsigned int sr_ndsListWords( GLuint id )
     return list ? list->words.size() : 0;
 }
 
+// ---- desktop GL compatibility (rNDSGLCompat.h): route into the renderer ----
+
+void sr_ndsColor( float r, float g, float b, float a )
+{
+    if ( renderer ) renderer->Color( r, g, b, a );
+}
+
+void sr_ndsVertex( float x, float y, float z, float w )
+{
+    if ( renderer ) renderer->Vertex( x, y, z, w );
+}
+
+void sr_ndsTexCoord( float u, float v )
+{
+    if ( renderer ) renderer->TexCoord( u, v );
+}
+
+void sr_ndsLoadIdentity()                          { if ( renderer ) renderer->IdentityMatrix(); }
+void sr_ndsTranslate( float x, float y, float z )  { if ( renderer ) renderer->TranslateMatrix( x, y, z ); }
+void sr_ndsScale( float x, float y, float z )      { if ( renderer ) renderer->ScaleMatrix( x, y, z ); }
+void sr_ndsPushMatrix()                            { if ( renderer ) renderer->PushMatrix(); }
+void sr_ndsPopMatrix()                             { if ( renderer ) renderer->PopMatrix(); }
+
+void sr_ndsMultMatrix( float const * m )
+{
+    if ( !renderer )
+        return;
+    REAL mdata[4][4];
+    for ( int i = 0; i < 16; ++i )
+        mdata[i / 4][i % 4] = m[i];
+    renderer->MultMatrix( mdata );
+}
+
 // same entry point as the GL backend so rScreen doesn't need to care
 void sr_glRendererInit()
 {

@@ -424,8 +424,18 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
     eCoord camPos = cam->CameraGlancePos(); 
     // eWallRim::Bound( camPos, 10 );
 
-    if (sr_upperSky || se_BlackSky()){
-        if (se_BlackSky()){
+#ifdef __NDS__
+    // DS: no sky planes (they need points at infinity and texture matrices);
+    // the black clear color is the sky. The floor is the line grid at most.
+    sr_upperSky = false;
+    sr_lowerSky = false;
+    bool const blackSky = false;
+#else
+    bool const blackSky = se_BlackSky();
+#endif
+
+    if (sr_upperSky || blackSky){
+        if (blackSky){
             //glDisable(GL_TEXTURE);
             glDisable(GL_TEXTURE_2D);
 
@@ -459,6 +469,10 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
         su_FetchAndStoreSDLInput();
         int floorDetail = sr_floorDetail;
+#ifdef __NDS__
+        if ( floorDetail > rFLOOR_GRID )
+            floorDetail = rFLOOR_GRID;
+#endif
 
         // no multitexturing without alpha blending
         if ( !sr_alphaBlend && floorDetail > rFLOOR_TEXTURE )
@@ -715,7 +729,12 @@ void eGrid::Render( eCamera* cam, int viewer, REAL& zNear ){
         zNear = z;
     }
 
-	if (sr_floorMirror){
+#ifdef __NDS__
+	bool const mirror = false; // DS: no floor mirror (would double the polygon count)
+#else
+	bool const mirror = sr_floorMirror;
+#endif
+	if (mirror){
 		ModelMatrix();
 		glScalef(1,1,-1);
 
