@@ -48,4 +48,17 @@ void sr_ndsSetTexture( int width, int height );
 int sr_ndsPolygonCount();
 void sr_ndsResetPolygonCount();
 
+// Display lists, backing rDisplayList. While a list is being recorded, all
+// rRenderer output is stored as packed GXFIFO commands (already fixed point)
+// instead of being executed; calling it later just copies the words to the
+// GPU. Geometry is converted with the world scale active while recording.
+// Direct libnds calls are NOT recorded, only rRenderer output.
+typedef unsigned int GLuint;
+GLuint sr_ndsGenList();
+void sr_ndsDeleteList( GLuint list );
+void sr_ndsNewList( GLuint list ); // start recording (compile only)
+void sr_ndsEndList();
+void sr_ndsCallList( GLuint list );
+unsigned int sr_ndsListWords( GLuint list ); // size in 32-bit words
+
 #endif

@@ -1,7 +1,11 @@
-// Drives the DS rRenderer backend with an Armagetron-like scene:
-// 500x500 arena grid (lines), rim walls (quads), cycle walls (translucent
-// quad strip), a triangle fan, a line loop, and a 2D HUD pass at world scale 1.
-// Bottom screen: polygon count and CPU time spent submitting the scene.
+// Test ROM for the DS rRenderer backend (src/render/rNDSRender.cpp).
+//
+// Draws an Armagetron-like arena: floor grid (the eDisplay.cpp DS path:
+// recorded once at the origin, moved in whole cells), rim walls and cycle
+// walls, plus an animated fan that stays immediate.
+// For the first 600 frames the static part is drawn immediately (float
+// conversion every frame), after that it is replayed from display lists.
+// The camera is fixed so screenshots of both phases can be diffed.
 
 #include <stdio.h>
 #include <nds.h>
@@ -12,25 +16,40 @@
 void sr_glRendererInit();
 
 static const float SIZE = 500.0f;
+static const float SIDE = 25.0f;       // grid spacing for this test
+static const int   EXT  = 10;          // as se_floorGridExtension
 
-static unsigned s_gridTicks, s_fanTicks;
-static bool s_segTiming; // cpuEndTiming() stops the last-started timer: no nesting
-
-static void DrawScene( float t )
+// copy of se_RenderFloorGrid() from eDisplay.cpp (that file needs the engine)
+static void RenderFloorGrid( float x, float y, float side )
 {
-    if ( s_segTiming ) cpuStartTiming( 0 );
-    // floor grid, z = 0 is the ground, z points up like in the game
-    Color( 0.2f, 0.3f, 0.6f );
+    int xn = static_cast< int >( x / side );
+    int yn = static_cast< int >( y / side );
+    float const fade = 1 / ( EXT * side * EXT * side );
+
     BeginLines();
-    for ( int i = 0; i <= 20; ++i )
+    for ( int i = xn - EXT; i <= xn + EXT; i++ )
     {
-        float c = i * SIZE / 20;
-        Vertex( c, 0, 0 );    Vertex( c, SIZE, 0 );
-        Vertex( 0, c, 0 );    Vertex( SIZE, c, 0 );
+        float d = i * side - x;
+        float intens = 1 - d * d * fade;
+        if ( intens < 0 ) intens = 0;
+        Color( .15f, .3f, .15f, intens );
+        Vertex( i * side, y - side * ( EXT + 1 ) );
+        Vertex( i * side, y + side * ( EXT + 1 ) );
+    }
+    for ( int j = yn - EXT; j <= yn + EXT; j++ )
+    {
+        float d = j * side - y;
+        float intens = 1 - d * d * fade;
+        if ( intens < 0 ) intens = 0;
+        Color( .15f, .3f, .15f, intens );
+        Vertex( x - ( EXT + 1 ) * side, j * side );
+        Vertex( x + ( EXT + 1 ) * side, j * side );
     }
     RenderEnd();
-    if ( s_segTiming ) s_gridTicks = cpuEndTiming();
+}
 
+static void DrawWalls()
+{
     // rim walls
     Color( 0.9f, 0.9f, 0.9f );
     BeginQuads();
@@ -43,7 +62,7 @@ static void DrawScene( float t )
     }
     RenderEnd();
 
-    // a cycle wall: zigzag path drawn as a translucent quad strip
+    // cycle walls: translucent quad strips
     renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
     Color( 1.0f, 0.5f, 0.0f, 0.6f );
     BeginQuadStrip();
@@ -65,26 +84,35 @@ static void DrawScene( float t )
     }
     RenderEnd();
     renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
+}
 
-    // explosion-ish disc: triangle fan
-    if ( s_segTiming ) cpuStartTiming( 0 );
+// floor grid as eDisplay.cpp does it on the DS
+static void DrawGrid( bool useList, GLuint list, float cx, float cy )
+{
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
+    ModelMatrix();
+    PushMatrix();
+    TranslateMatrix( static_cast< int >( cx / SIDE ) * SIDE,
+                     static_cast< int >( cy / SIDE ) * SIDE, 0 );
+    if ( useList )
+        sr_ndsCallList( list );
+    else
+        RenderFloorGrid( 0, 0, SIDE );
+    PopMatrix();
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
+}
+
+static void DrawFan( float t )
+{
     BeginTriangleFan();
     Color( 1, 1, 0.6f );
     Vertex( 250, 250, 1 );
     Color( 1, 0.2f, 0 );
     for ( int i = 0; i <= 16; ++i )
     {
-        float a = i * (2 * 3.14159265f / 16) + t;
+        float a = i * ( 2 * 3.14159265f / 16 ) + t;
         Vertex( 250 + 30 * cosf( a ), 250 + 30 * sinf( a ), 1 );
     }
-    RenderEnd();
-    if ( s_segTiming ) s_fanTicks = cpuEndTiming();
-
-    // line loop: zone outline
-    Color( 0, 1, 1 );
-    BeginLineLoop();
-    Vertex( 60, 420, 0.5f ); Vertex( 120, 420, 0.5f );
-    Vertex( 120, 480, 0.5f ); Vertex( 60, 480, 0.5f );
     RenderEnd();
 }
 
@@ -100,13 +128,26 @@ int main()
 
     sr_glRendererInit();
 
-    float t = 0;
+    // record the static geometry, exactly as rDisplayList/rDisplayListFiller would
+    sr_ndsSetWorldScale( 64 );
+    GLuint gridList = sr_ndsGenList();
+    sr_ndsNewList( gridList );
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
+    RenderFloorGrid( 0, 0, SIDE );
+    renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
+    sr_ndsEndList();
+    GLuint wallList = sr_ndsGenList();
+    sr_ndsNewList( wallList );
+    DrawWalls();
+    sr_ndsEndList();
+
     int frame = 0;
     while ( 1 )
     {
+        bool useLists = frame >= 600;
+        float t = frame / 60.0f;
         sr_ndsResetPolygonCount();
 
-        // 3D pass, world scale 64: coordinates up to +-512 fit in v16
         sr_ndsSetWorldScale( 64 );
         ProjMatrix();
         IdentityMatrix();
@@ -115,46 +156,33 @@ int main()
 
         ModelMatrix();
         IdentityMatrix();
-        // orbiting camera; gluLookAt bypasses the backend, so scale by hand
+        // fixed camera; gluLookAt bypasses the backend, so scale by hand
         float s = 1.0f / sr_ndsGetWorldScale();
-        float ex = 250 + 380 * cosf( t * 0.3f ), ey = 250 + 380 * sinf( t * 0.3f );
-        gluLookAt( ex * s, ey * s, 180 * s, 250 * s, 250 * s, 0, 0, 0, 1 );
+        gluLookAt( -60 * s, -90 * s, 160 * s, 250 * s, 250 * s, 0, 0, 0, 1 );
 
-        static unsigned sceneTicks;
-        s_segTiming = frame & 1;
-        if ( !s_segTiming ) cpuStartTiming( 0 );
-        DrawScene( t );
-        if ( !s_segTiming ) sceneTicks = cpuEndTiming();
+        // static part: timed
+        cpuStartTiming( 0 );
+        DrawGrid( useLists, gridList, 250, 250 );
+        if ( useLists )
+            sr_ndsCallList( wallList );
+        else
+            DrawWalls();
+        unsigned ticks = cpuEndTiming();
 
-        // HUD pass: identity projection, world scale 1
-        sr_ndsSetWorldScale( 1 );
-        ProjMatrix();
-        IdentityMatrix();
-        ModelMatrix();
-        IdentityMatrix();
-        renderer->SetFlag( rRenderer::ALPHA_BLEND, true );
-        Color( 0, 0, 0, 0.5f );
-        BeginQuads();
-        Vertex( -1, -1, -0.99f ); Vertex( -0.2f, -1, -0.99f );
-        Vertex( -0.2f, -0.75f, -0.99f ); Vertex( -1, -0.75f, -0.99f );
-        RenderEnd();
-        renderer->SetFlag( rRenderer::ALPHA_BLEND, false );
-        Color( 1, 1, 1 );
-        Line( -0.95f, -0.8f, -0.99f, -0.25f, -0.8f, -0.99f );
-
+        DrawFan( t );
 
         glFlush( 0 );
         swiWaitForVBlank();
 
-        if ( ( frame++ & 15 ) == 0 )
+        if ( ( frame & 15 ) == 0 )
         {
-            printf( "\x1b[0;0H%s mode\n", isDSiMode() ? "DSi" : "DS" );
+            printf( "\x1b[0;0H%s mode, frame %4d\n", isDSiMode() ? "DSi" : "DS", frame );
+            printf( "static part: %s   \n", useLists ? "DISPLAY LISTS" : "immediate    " );
             printf( "polys/frame: %4d   \n", sr_ndsPolygonCount() );
-            printf( "grid 42 lines: %5lu us  \n", timerTicks2usec( s_gridTicks ) );
-            printf( "fan 16 tris:   %5lu us  \n", timerTicks2usec( s_fanTicks ) );
-            printf( "whole scene:   %5lu us  \n", timerTicks2usec( sceneTicks ) );
-            printf( "(16.7 ms/frame at 60 fps)\n" );
+            printf( "static CPU:  %5lu us   \n", timerTicks2usec( ticks ) );
+            printf( "list words: grid %u walls %u  \n",
+                    sr_ndsListWords( gridList ), sr_ndsListWords( wallList ) );
         }
-        t += 1.0f / 60.0f;
+        ++frame;
     }
 }

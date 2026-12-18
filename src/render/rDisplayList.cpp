@@ -37,6 +37,30 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "rRender.h"
 
+#ifndef DEDICATED
+#ifdef __NDS__
+#include "rNDSRender.h"
+// DS: lists hold recorded rRenderer output as packed GPU commands (see
+// rNDSRender.cpp). Recording never executes, so they always work like CAC.
+static inline GLuint sr_GenList()                  { return sr_ndsGenList(); }
+static inline void   sr_NewList( GLuint l, bool )  { sr_ndsNewList( l ); }
+static inline void   sr_EndList()                  { sr_ndsEndList(); }
+static inline void   sr_CallList( GLuint l )       { sr_ndsCallList( l ); }
+static inline void   sr_DeleteList( GLuint l )     { sr_ndsDeleteList( l ); }
+static inline bool   sr_ListCompileOnly()          { return true; }
+#else
+static inline GLuint sr_GenList()                  { return glGenLists( 1 ); }
+static inline void   sr_NewList( GLuint l, bool compileOnly )
+{
+    glNewList( l, compileOnly ? GL_COMPILE : GL_COMPILE_AND_EXECUTE );
+}
+static inline void   sr_EndList()                  { glEndList(); }
+static inline void   sr_CallList( GLuint l )       { glCallList( l ); }
+static inline void   sr_DeleteList( GLuint l )     { glDeleteLists( l, 1 ); }
+static inline bool   sr_ListCompileOnly()          { return sr_useDisplayLists == rDisplayList_CAC; }
+#endif
+#endif
+
 #ifdef LIST_STATS
 class rListCounter
 {
@@ -128,7 +152,7 @@ bool rDisplayList::OnCall()
 #ifdef LIST_STATS
         sr_counter.Count( rListCounter::Use );
 #endif
-        glCallList( list_ );
+        sr_CallList( list_ );
         return true;
     }
 #endif
@@ -149,7 +173,7 @@ void rDisplayList::Clear( int inhibitGeneration )
             RenderEnd();
         }
 
-        glDeleteLists( list_, 1 );
+        sr_DeleteList( list_ );
         list_ = 0;
     }
     else
@@ -245,10 +269,10 @@ void rDisplayListFiller::Start( bool respectBlacklist )
 #endif
         if ( !list_.list_ )
         {
-            list_.list_=glGenLists(1);
+            list_.list_=sr_GenList();
             tASSERT( list_.list_ );
         }
-        glNewList(list_.list_, sr_useDisplayLists == rDisplayList_CAC ? GL_COMPILE : GL_COMPILE_AND_EXECUTE );
+        sr_NewList( list_.list_, sr_ListCompileOnly() );
         list_.filling_ = true;
         sr_currentFiller = this;
     }
@@ -285,9 +309,9 @@ void rDisplayListFiller::Stop()
 
         sr_currentFiller = 0;
         list_.filling_ = false;
-        glEndList();
+        sr_EndList();
 
-        if ( sr_useDisplayLists == rDisplayList_CAC )
+        if ( sr_ListCompileOnly() )
         {
             // call the list, making sure it really gets executed
             int inhibit = list_.inhibit_;

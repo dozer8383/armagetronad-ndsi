@@ -25,7 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
-// rRenderer backend for the Nintendo DS(i) 3D engine (libnds videoGL).
+// rRenderer backend for the Nintendo DS(i) 3D engine.
 //
 // Deliberately minimal; the game's look is simple, so we only support what the
 // hardware does natively and drop the rest:
@@ -34,10 +34,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //    lines), fans/loops/strips are unrolled.
 //  - alpha is per polygon on the DS, so each polygon takes its first vertex's
 //    alpha. Alpha ~0 polygons are skipped (alpha 0 means wireframe on the DS).
-//  - no filtering/mipmaps (hardware has none), no texture matrix effects,
-//    no depth-test disable, no polygon offset: those flags are no-ops.
-//  - REAL inputs are converted to fixed point once per vertex here; callers
-//    that already have fixed-point data can be given an integer path later.
+//  - no filtering/mipmaps (hardware has none), no depth-test disable, no
+//    polygon offset: those flags are no-ops.
+//
+// All output goes through one command sink: either written straight to the
+// geometry engine's command ports, or recorded as packed GXFIFO commands into
+// a display list. Recording converts REAL to fixed point once; replaying a
+// list is a plain word copy into GXFIFO with no float math, which is what
+// makes static geometry (rim walls, laid cycle walls, models) cheap.
 
 #include "aa_config.h"
 
@@ -46,6 +50,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define DONTDOIT
 #include "rRender.h"
 #include "rNDSRender.h"
+
+#include <vector>
 
 namespace
 {
@@ -66,6 +72,16 @@ float s_vertexFactor = 4096.0f;   // (1 << 12) / s_worldScale
 int   s_texW = 0, s_texH = 0;
 int   s_polyCount = 0;
 
+const u32 NO_STATE = 0xffffffff;
+
+const u32 CMD_MTX_MODE  = REG2ID( MATRIX_CONTROL );
+const u32 CMD_MTX_PUSH  = REG2ID( MATRIX_PUSH );
+const u32 CMD_MTX_POP   = REG2ID( MATRIX_POP );
+const u32 CMD_MTX_IDENT = REG2ID( MATRIX_IDENTITY );
+const u32 CMD_MTX_MULT  = REG2ID( MATRIX_MULT4x4 );
+const u32 CMD_MTX_SCALE = REG2ID( MATRIX_SCALE );
+const u32 CMD_MTX_TRANS = REG2ID( MATRIX_TRANSLATE );
+
 inline v16 toV16( float f )
 {
     int i = static_cast< int >( f * s_vertexFactor );
@@ -85,21 +101,83 @@ inline int toF32( REAL f )
     return static_cast< int >( f * 4096.0f );
 }
 
+// one recorded display list
+struct ndsList
+{
+    std::vector< u32 > words; // complete packed GXFIFO command stream
+    bool  used;
+    bool  changesMode;        // contains matrix mode switches
+    bool  modelviewAtEnd;
+    float worldScale;         // scale the geometry was converted with
+    int   polys;              // polygons in the list, for the budget counter
+
+    ndsList(): used( false ), changesMode( false ), modelviewAtEnd( true ), worldScale( 1 ), polys( 0 ) {}
+};
+
+std::vector< ndsList > s_lists; // index = id - 1
+
+// packs commands 4 per word, their parameters following, as GXFIFO wants them
+class Packer
+{
+public:
+    Packer(): out_( 0 ), slot_( 0 ), word_( 0 ), param_( false ) {}
+
+    void Start( std::vector< u32 > * out ) { out_ = out; slot_ = 0; }
+
+    void Cmd( u32 id )
+    {
+        if ( slot_ == 4 )
+            Close();
+        if ( slot_ == 0 )
+        {
+            word_ = out_->size();
+            out_->push_back( 0 );
+            param_ = false;
+        }
+        ( *out_ )[word_] |= id << ( slot_ * 8 );
+        ++slot_;
+    }
+
+    void Param( u32 p ) { out_->push_back( p ); param_ = true; }
+
+    void Close()
+    {
+        // a command word with only parameterless commands gets a dummy
+        // parameter; if the hardware doesn't want it, a 0 word is 4 NOPs
+        if ( slot_ > 0 && !param_ )
+            out_->push_back( 0 );
+        slot_ = 0;
+    }
+
+private:
+    std::vector< u32 > * out_;
+    int    slot_;
+    size_t word_;
+    bool   param_;
+};
+
+class ndsRenderer;
+ndsRenderer * s_nds = 0;
+
 class ndsRenderer: public rRenderer
 {
 public:
     ndsRenderer()
     : prim_( P_NONE ), count_( 0 ), total_( 0 ), u_( 0 ), v_( 0 ),
       color_( RGB15( 31, 31, 31 ) ), alpha_( 31 ),
-      blend_( false ), cull_( false ), modelview_( true ), lastFmt_( 0xffffffff )
+      blend_( false ), cull_( false ), modelview_( true ),
+      recording_( 0 ), recList_( 0 ),
+      batchMode_( NO_STATE ), lastFmt_( NO_STATE ), lastColor_( NO_STATE ),
+      savedFmt_( NO_STATE ), savedModelview_( true )
     {
-        // blending is configured per polygon through POLY_ALPHA; keep the
-        // hardware switch on and decide per polygon (see Emit)
+        s_nds = this;
+        // blending is decided per polygon through POLY_ALPHA; keep the
+        // hardware switch on (see Emit)
         glEnable( GL_BLEND );
         glAlphaFunc( 1 );
     }
 
-    virtual ~ndsRenderer() {}
+    virtual ~ndsRenderer() { if ( s_nds == this ) s_nds = 0; }
 
     // ---------------- vertices ----------------
 
@@ -145,6 +223,8 @@ public:
             EmitLine( last_, first_ );
         prim_ = P_NONE;
         count_ = total_ = 0;
+        if ( force )
+            CloseBatch();
     }
 
     virtual void BeginLines()          { Begin( P_LINES ); }
@@ -166,51 +246,51 @@ public:
 
     // ---------------- matrices ----------------
 
-    virtual void ProjMatrix()  { End(); glMatrixMode( GL_PROJECTION ); modelview_ = false; }
-    virtual void ModelMatrix() { End(); glMatrixMode( GL_MODELVIEW );  modelview_ = true; }
-    virtual void TexMatrix()   { End(); glMatrixMode( GL_TEXTURE );    modelview_ = false; }
+    virtual void ProjMatrix()  { MatrixMode( GL_PROJECTION ); }
+    virtual void ModelMatrix() { MatrixMode( GL_MODELVIEW ); }
+    virtual void TexMatrix()   { MatrixMode( GL_TEXTURE ); }
 
-    virtual void PushMatrix()  { End(); glPushMatrix(); }
-    virtual void PopMatrix()   { End(); glPopMatrix( 1 ); }
-    virtual void IdentityMatrix() { End(); glLoadIdentity(); }
+    virtual void PushMatrix()     { End(); Cmd0( CMD_MTX_PUSH ); }
+    virtual void PopMatrix()      { End(); Cmd1( CMD_MTX_POP, 1 ); }
+    virtual void IdentityMatrix() { End(); Cmd0( CMD_MTX_IDENT ); }
 
     virtual void MultMatrix( REAL mdata[4][4] )
     {
         End();
         // GL column-major memory order matches the DS's MTX_MULT_4x4 order
-        m4x4 m;
+        u32 m[16];
         REAL const * src = &mdata[0][0];
         for ( int i = 0; i < 16; ++i )
-            m.m[i] = toF32( src[i] );
+            m[i] = toF32( src[i] );
         if ( modelview_ )
         {
             // translation column, see rNDSRender.h about the world scale
             REAL inv = 1.0f / s_worldScale;
-            m.m[12] = toF32( mdata[3][0] * inv );
-            m.m[13] = toF32( mdata[3][1] * inv );
-            m.m[14] = toF32( mdata[3][2] * inv );
+            m[12] = toF32( mdata[3][0] * inv );
+            m[13] = toF32( mdata[3][1] * inv );
+            m[14] = toF32( mdata[3][2] * inv );
         }
-        glMultMatrix4x4( &m );
+        CmdN( CMD_MTX_MULT, m, 16 );
     }
 
     virtual void ScaleMatrix( REAL f )
     {
-        End();
-        int s = toF32( f );
-        glScalef32( s, s, s );
+        ScaleMatrix( f, f, f );
     }
 
     virtual void ScaleMatrix( REAL f1, REAL f2, REAL f3 )
     {
         End();
-        glScalef32( toF32( f1 ), toF32( f2 ), toF32( f3 ) );
+        u32 p[3] = { u32( toF32( f1 ) ), u32( toF32( f2 ) ), u32( toF32( f3 ) ) };
+        CmdN( CMD_MTX_SCALE, p, 3 );
     }
 
     virtual void TranslateMatrix( REAL x, REAL y, REAL z )
     {
         End();
         REAL inv = modelview_ ? 1.0f / s_worldScale : 1.0f;
-        glTranslatef32( toF32( x * inv ), toF32( y * inv ), toF32( z * inv ) );
+        u32 p[3] = { u32( toF32( x * inv ) ), u32( toF32( y * inv ) ), u32( toF32( z * inv ) ) };
+        CmdN( CMD_MTX_TRANS, p, 3 );
     }
 
     virtual void ReallySetFlag( flag f, bool c )
@@ -227,11 +307,115 @@ public:
         }
     }
 
+    // ---------------- display lists ----------------
+
+    bool IsRecording() const { return recording_ != 0; }
+
+    void StartRecording( ndsList & list )
+    {
+        End();
+        savedFmt_ = lastFmt_;
+        savedModelview_ = modelview_;
+
+        list.words.clear();
+        list.changesMode = false;
+        list.worldScale = s_worldScale;
+        recPolyStart_ = s_polyCount;
+        recList_ = &list;
+        recording_ = &list.words;
+        packer_.Start( recording_ );
+        lastFmt_ = NO_STATE;
+    }
+
+    void StopRecording()
+    {
+        End();
+        packer_.Close();
+        recList_->modelviewAtEnd = modelview_;
+        recList_->polys = s_polyCount - recPolyStart_;
+        s_polyCount = recPolyStart_; // recording doesn't draw
+        recording_ = 0;
+        recList_ = 0;
+
+        // nothing was executed while recording: restore the live state
+        lastFmt_ = savedFmt_;
+        modelview_ = savedModelview_;
+    }
+
+    void Replay( ndsList const & list )
+    {
+        End();
+        if ( recording_ )
+        {
+            // nested call while recording: inline the other list
+            packer_.Close();
+            recording_->insert( recording_->end(), list.words.begin(), list.words.end() );
+            recList_->changesMode |= list.changesMode;
+        }
+        else
+        {
+            u32 const * w = &list.words[0];
+            for ( size_t i = list.words.size(); i > 0; --i )
+                GFX_FIFO = *w++;
+        }
+        s_polyCount += list.polys;
+        lastFmt_ = NO_STATE;
+        if ( list.changesMode )
+            modelview_ = list.modelviewAtEnd;
+    }
+
 private:
+    // ---------------- command sink ----------------
+
+    static vu32 & Port( u32 id ) { return *reinterpret_cast< vu32 * >( 0x04000400 + id * 4 ); }
+
+    void Cmd0( u32 id )
+    {
+        if ( recording_ ) packer_.Cmd( id );
+        else              Port( id ) = 0;
+    }
+
+    void Cmd1( u32 id, u32 p )
+    {
+        if ( recording_ ) { packer_.Cmd( id ); packer_.Param( p ); }
+        else              Port( id ) = p;
+    }
+
+    void Cmd2( u32 id, u32 p0, u32 p1 )
+    {
+        if ( recording_ ) { packer_.Cmd( id ); packer_.Param( p0 ); packer_.Param( p1 ); }
+        else              { vu32 & port = Port( id ); port = p0; port = p1; }
+    }
+
+    void CmdN( u32 id, u32 const * p, int n )
+    {
+        if ( recording_ )
+        {
+            packer_.Cmd( id );
+            for ( int i = 0; i < n; ++i ) packer_.Param( p[i] );
+        }
+        else
+        {
+            vu32 & port = Port( id );
+            for ( int i = 0; i < n; ++i ) port = p[i];
+        }
+    }
+
+    void MatrixMode( u32 mode )
+    {
+        End();
+        Cmd1( CMD_MTX_MODE, mode );
+        modelview_ = ( mode == GL_MODELVIEW );
+        if ( recList_ )
+            recList_->changesMode = true;
+    }
+
+    // ---------------- primitive assembly ----------------
+
     void Begin( Prim p )
     {
         if ( prim_ != P_NONE )
-            End();
+            End( false );
         prim_ = p;
         count_ = total_ = 0;
     }
@@ -310,7 +494,17 @@ private:
         Emit( GL_TRIANGLES, a, b, b, 0 );
     }
 
-    void Emit( GL_GLBEGIN_ENUM mode, ndsVertex const & a, ndsVertex const & b,
+    void CloseBatch()
+    {
+        if ( batchMode_ != NO_STATE )
+        {
+            Cmd0( FIFO_END );
+            batchMode_ = NO_STATE;
+        }
+        lastColor_ = NO_STATE;
+    }
+
+    void Emit( u32 mode, ndsVertex const & a, ndsVertex const & b,
                ndsVertex const & c, ndsVertex const * d )
     {
         u32 alpha = blend_ ? a.alpha : 31;
@@ -321,29 +515,39 @@ private:
         // below them, otherwise the hardware won't blend
         u32 fmt = POLY_ALPHA( alpha ) | POLY_ID( alpha < 31 ? 1 : 0 )
                 | ( cull_ ? POLY_CULL_BACK : POLY_CULL_NONE );
-        if ( fmt != lastFmt_ )
+
+        // the polygon format is latched at BEGIN, so a change needs a new batch
+        if ( fmt != lastFmt_ || mode != batchMode_ )
         {
-            glPolyFmt( fmt );
-            lastFmt_ = fmt;
+            CloseBatch();
+            if ( fmt != lastFmt_ )
+            {
+                Cmd1( FIFO_POLY_FORMAT, fmt );
+                lastFmt_ = fmt;
+            }
+            Cmd1( FIFO_BEGIN, mode );
+            batchMode_ = mode;
         }
 
         bool tex = s_texW > 0;
-        glBegin( mode );
         Out( a, tex );
         Out( b, tex );
         Out( c, tex );
         if ( d )
             Out( *d, tex );
-        glEnd();
         ++s_polyCount;
     }
 
-    static void Out( ndsVertex const & v, bool tex )
+    void Out( ndsVertex const & v, bool tex )
     {
-        glColor( v.color );
+        if ( v.color != lastColor_ )
+        {
+            Cmd1( FIFO_COLOR, v.color );
+            lastColor_ = v.color;
+        }
         if ( tex )
-            glTexCoord2t16( v.u, v.v );
-        glVertex3v16( v.x, v.y, v.z );
+            Cmd1( FIFO_TEX_COORD, TEXTURE_PACK( v.u, v.v ) );
+        Cmd2( FIFO_VERTEX16, VERTEX_PACK( v.x, v.y ), static_cast< u16 >( v.z ) );
     }
 
     Prim      prim_;
@@ -353,8 +557,22 @@ private:
     rgb       color_;
     u8        alpha_;
     bool      blend_, cull_, modelview_;
-    u32       lastFmt_;
+
+    std::vector< u32 > * recording_;
+    ndsList * recList_;
+    Packer    packer_;
+    u32       batchMode_, lastFmt_, lastColor_;
+    u32       savedFmt_;
+    bool      savedModelview_;
+    int       recPolyStart_ = 0;
 };
+
+ndsList * GetList( GLuint id )
+{
+    if ( id == 0 || id > s_lists.size() || !s_lists[id - 1].used )
+        return 0;
+    return &s_lists[id - 1];
+}
 
 } // namespace
 
@@ -373,8 +591,8 @@ float sr_ndsGetWorldScale()
 
 void sr_ndsApplyWorldScaleToProjection()
 {
-    int s = toF32( s_worldScale );
-    glScalef32( s, s, s );
+    if ( renderer )
+        renderer->ScaleMatrix( s_worldScale );
 }
 
 void sr_ndsSetTexture( int width, int height )
@@ -387,6 +605,55 @@ void sr_ndsSetTexture( int width, int height )
 
 int sr_ndsPolygonCount()          { return s_polyCount; }
 void sr_ndsResetPolygonCount()    { s_polyCount = 0; }
+
+GLuint sr_ndsGenList()
+{
+    for ( size_t i = 0; i < s_lists.size(); ++i )
+        if ( !s_lists[i].used )
+        {
+            s_lists[i].used = true;
+            return i + 1;
+        }
+    s_lists.push_back( ndsList() );
+    s_lists.back().used = true;
+    return s_lists.size();
+}
+
+void sr_ndsDeleteList( GLuint id )
+{
+    ndsList * list = GetList( id );
+    if ( list )
+    {
+        std::vector< u32 >().swap( list->words ); // actually release the memory
+        list->used = false;
+    }
+}
+
+void sr_ndsNewList( GLuint id )
+{
+    ndsList * list = GetList( id );
+    if ( list && s_nds && !s_nds->IsRecording() )
+        s_nds->StartRecording( *list );
+}
+
+void sr_ndsEndList()
+{
+    if ( s_nds && s_nds->IsRecording() )
+        s_nds->StopRecording();
+}
+
+void sr_ndsCallList( GLuint id )
+{
+    ndsList * list = GetList( id );
+    if ( list && s_nds && !list->words.empty() )
+        s_nds->Replay( *list );
+}
+
+unsigned int sr_ndsListWords( GLuint id )
+{
+    ndsList * list = GetList( id );
+    return list ? list->words.size() : 0;
+}
 
 // same entry point as the GL backend so rScreen doesn't need to care
 void sr_glRendererInit()

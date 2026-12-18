@@ -47,6 +47,7 @@ static tSettingItem<REAL> f_m("FLOOR_MIRROR_INT",sr_floorMirror_strength);
 #include "eSensor.h"
 #include "rScreen.h"
 #include "rRender.h"
+#include "rDisplayList.h"
 #include "eWall.h"
 #include "eAdvWall.h"
 #include "eFloor.h"
@@ -242,6 +243,35 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0){
 }
 
 static REAL z=0;
+
+// floor grid: lines every side units, 2*EXT+1 each way around (x,y), fading out
+static const int se_floorGridExtension = 10;
+static void se_RenderFloorGrid( REAL x, REAL y, REAL side )
+{
+    int const ext = se_floorGridExtension;
+    int xn=static_cast<int>(x/side);
+    int yn=static_cast<int>(y/side);
+    REAL const fade = 1/(ext*side*ext*side);
+
+    BeginLines();
+    for(int i=xn-ext;i<=xn+ext;i++){
+        REAL d = i*side-x;
+        REAL intens=1-d*d*fade;
+        if (intens<0) intens=0;
+        se_glFloorColor(intens,intens);
+        Vertex(i*side,y-side*(ext+1));
+        Vertex(i*side,y+side*(ext+1));
+    }
+    for(int j=yn-ext;j<=yn+ext;j++){
+        REAL d = j*side-y;
+        REAL intens=1-d*d*fade;
+        if (intens<0) intens=0;
+        se_glFloorColor(intens,intens);
+        Vertex(x-(ext+1)*side,j*side);
+        Vertex(x+(ext+1)*side,j*side);
+    }
+    RenderEnd();
+}
 
 /* Try to get ride of these functions as it seems useless to use them instead of the cam parameter itself
 int           eGrid::NumberOfCameras(){return cameras.Len();}
@@ -439,39 +469,37 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             break;
         case rFLOOR_GRID:
             {
-	#define SIDELEN   (se_GridSize())
-	#define EXTENSION 10
-
-                eCoord center = cam->CameraPos() + cam->CameraDir() * (SIDELEN * EXTENSION * .8);
-
-                REAL x=center.x;
-                REAL y=center.y;
-                int xn=static_cast<int>(x/SIDELEN);
-                int yn=static_cast<int>(y/SIDELEN);
-
+                eCoord center = cam->CameraPos() + cam->CameraDir() * (se_GridSize() * se_floorGridExtension * .8);
 
                 //glDisable(GL_TEXTURE);
                 glDisable(GL_TEXTURE_2D);
 
-	#define INTENSITY(x,xx) (1-(((x)-(xx))*((x)-(xx))/(EXTENSION*SIDELEN*EXTENSION*SIDELEN)))
-
-
-                BeginLines();
-                for(int i=xn-EXTENSION;i<=xn+EXTENSION;i++){
-                    REAL intens=INTENSITY(i*SIDELEN,x);
-                    if (intens<0) intens=0;
-                    se_glFloorColor(intens,intens);
-                    glVertex2f(i*SIDELEN,y-SIDELEN*(EXTENSION+1));
-                    glVertex2f(i*SIDELEN,y+SIDELEN*(EXTENSION+1));
+#ifdef __NDS__
+                // DS: record the grid once around the origin and move it in
+                // whole cells, so the lines cost no float math per frame.
+                // The fade steps with the cell instead of sliding smoothly.
+                REAL side = se_GridSize();
+                static rDisplayList grid;
+                static REAL gridSide = 0;
+                if ( side != gridSide )
+                {
+                    grid.Clear( 0 );
+                    gridSide = side;
                 }
-                for(int j=yn-EXTENSION;j<=yn+EXTENSION;j++){
-                    REAL intens=INTENSITY(j*SIDELEN,y);
-                    if (intens<0) intens=0;
-                    se_glFloorColor(intens,intens);
-                    glVertex2f(x-(EXTENSION+1)*SIDELEN,j*SIDELEN);
-                    glVertex2f(x+(EXTENSION+1)*SIDELEN,j*SIDELEN);
+
+                ModelMatrix();
+                PushMatrix();
+                TranslateMatrix( static_cast<int>(center.x/side) * side,
+                                 static_cast<int>(center.y/side) * side, 0 );
+                if ( !grid.Call() )
+                {
+                    rDisplayListFiller filler( grid );
+                    se_RenderFloorGrid( 0, 0, side );
                 }
-                RenderEnd();
+                PopMatrix();
+#else
+                se_RenderFloorGrid( center.x, center.y, se_GridSize() );
+#endif
             }
             break;
 
