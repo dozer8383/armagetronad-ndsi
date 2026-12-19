@@ -190,6 +190,13 @@ void sg_StartupPlayerMenu()
     ePlayer * player = ePlayer::PlayerConfig(0);
     tASSERT( player );
 
+#ifdef __NDS__
+    // start with the user name from the console's settings (player 1 is
+    // created before those are available, so it got "Player 1")
+    if ( st_FirstUse && nds_UserName()[0] )
+        player->name = nds_UserName();
+#endif
+
     gConnection connection = gDSL;
 
     uMenuItemSelection<gConnection> net(&firstSetup, "$first_setup_net", "$first_setup_net_help", connection );
@@ -446,6 +453,10 @@ static void welcome(){
     sg_StartupPlayerMenu();
 
     st_FirstUse=false;
+
+    // save the first setup now; otherwise it only happens when the game is
+    // quit properly, and consoles mostly get switched off instead
+    st_SaveConfig();
 
 
     sr_textOut = textOutBack;

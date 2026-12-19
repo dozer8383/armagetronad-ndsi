@@ -16,6 +16,9 @@ void nds_Startup( void );
  * declared in aa_config.h, where it backs USER_DATA_DIR. */
 const char * nds_UserDir( void );
 
+/* The user name from the console's settings, UTF-8 ("" if not set). */
+const char * nds_UserName( void );
+
 /* CPU exception handler (nds_crash.cpp); prints a report and halts. */
 void nds_InstallCrashHandler( void );
 

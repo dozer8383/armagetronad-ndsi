@@ -109,6 +109,35 @@ void nds_Startup( void )
     nds_Checkpoint( "startup" );
 }
 
+extern "C" const char * nds_UserName( void )
+{
+    // console settings: UTF-16, up to 10 characters -> UTF-8
+    static char name[32];
+    char * out = name;
+    int len = PersonalData->nameLen;
+    if ( len > 10 )
+        len = 10;
+    for ( int i = 0; i < len; ++i )
+    {
+        unsigned c = static_cast< u16 >( PersonalData->name[i] );
+        if ( c < 0x80 )
+            *out++ = char( c );
+        else if ( c < 0x800 )
+        {
+            *out++ = char( 0xc0 | ( c >> 6 ) );
+            *out++ = char( 0x80 | ( c & 0x3f ) );
+        }
+        else
+        {
+            *out++ = char( 0xe0 | ( c >> 12 ) );
+            *out++ = char( 0x80 | ( ( c >> 6 ) & 0x3f ) );
+            *out++ = char( 0x80 | ( c & 0x3f ) );
+        }
+    }
+    *out = 0;
+    return name;
+}
+
 extern "C" const char * nds_UserDir( void )
 {
     // DSi: the console's SD slot; DS: the flash card (DLDI) is "fat:"
