@@ -28,6 +28,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "cockpit/cCockpit.h"
 #include "tValue.h"
 #include "values/vParser.h"
+#ifdef __NDS__
+#include "nds_hud.h"
+#endif
 #include "cockpit/cGauges.h"
 #include "cockpit/cLabel.h"
 #include "cockpit/cMap.h"
@@ -747,6 +750,11 @@ void cCockpit::Render() {
                         case CAMERA_COUNT:
                             continue; //not handled, no sense?!
                         }
+#ifdef __NDS__
+                        // meters are on the bottom screen (RenderNDS)
+                        if ( dynamic_cast< cWidget::BarGauge * >( &**i ) )
+                            continue;
+#endif
                         if ((*i)->Active()) {
                             (*i)->Render();
                         }
@@ -788,6 +796,24 @@ void cCockpit::Render() {
         } break;
     }
 }
+
+#ifdef __NDS__
+extern REAL sg_rubberCycle; // gCycleMovement.cpp, the cockpit's cycle_rubber
+
+void cCockpit::RenderNDS() {
+    // the standard cockpit's meters on the bottom screen (ds-port/src/nds_hud.cpp)
+    if ( m_Type != VIEWPORT_ALL || !m_FocusCycle || !m_Player || !m_Player->cam )
+        return;
+    if ( m_Player->netPlayer && m_Player->netPlayer->IsChatting() )
+        return;
+    if ( se_GameTime() <= -2 )
+        return;
+    nds_HudMeters( m_FocusCycle->Speed(),
+                   ceil( m_FocusCycle->MaximalSpeed() / 10. ) * 10,
+                   m_FocusCycle->GetRubber(), sg_rubberCycle,
+                   m_FocusCycle->GetBrakingReservoir() );
+}
+#endif
 
 void cCockpit::BeforeRoundProcess() {
 	FOREACH_COCKPIT(i) {
@@ -842,6 +868,10 @@ static void display_cockpit_lucifer() {
         player_cockpit->SetPlayer(player);
         // delegate
         player_cockpit->Render();
+#ifdef __NDS__
+        if ( viewport == 0 )
+            player_cockpit->RenderNDS();
+#endif
     }
 
     static_cockpit.Render();

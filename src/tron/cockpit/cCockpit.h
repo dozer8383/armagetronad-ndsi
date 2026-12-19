@@ -98,6 +98,9 @@ public:
     void AddEventHandler(int id, cWidget::Base *widget); //!< add a key event handler
 
     void Render(); //!< Renders the cockpit
+#ifdef __NDS__
+    void RenderNDS(); //!< DS: hands the meters' values to the bottom screen HUD
+#endif
     static void BeforeRoundProcess(); //!< prepare cockpit before round
     static void AfterRoundProcess();  //!< Clean cockpit after a round
     
