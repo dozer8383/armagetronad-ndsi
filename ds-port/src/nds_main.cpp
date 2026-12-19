@@ -86,7 +86,7 @@ void nds_Startup( void )
     consoleSetWindow( &s_log, 0, 10, 32, 14 );
     consoleSelect( &s_log );
 
-    defaultExceptionHandler();
+    nds_InstallCrashHandler(); // libnds' handler can't run in DSi mode
     NDS_GetMicroseconds(); // starts the clock
     atexit( HaltOnExit );
     std::set_terminate( Terminate );
@@ -113,6 +113,13 @@ extern "C" const char * nds_UserDir( void )
 {
     // DSi: the console's SD slot; DS: the flash card (DLDI) is "fat:"
     return isDSiMode() ? "sd:/data/armagetronad" : "fat:/data/armagetronad";
+}
+
+void nds_ShowLog( void )
+{
+    // crash report: append to the log (the lines just before the crash
+    // usually explain it)
+    consoleSelect( &s_log );
 }
 
 void nds_Status( char const * text )

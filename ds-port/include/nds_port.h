@@ -16,6 +16,12 @@ void nds_Startup( void );
  * declared in aa_config.h, where it backs USER_DATA_DIR. */
 const char * nds_UserDir( void );
 
+/* CPU exception handler (nds_crash.cpp); prints a report and halts. */
+void nds_InstallCrashHandler( void );
+
+/* Selects the log console (used by the crash report). */
+void nds_ShowLog( void );
+
 /* Overwrites the status row (bottom of the progress pane). */
 void nds_Status( const char * text );
 

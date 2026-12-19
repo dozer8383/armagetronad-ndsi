@@ -44,10 +44,11 @@ DEFINES		:= -DHAVE_CONFIG_H
 
 # the template builds C++ with -fno-exceptions -fno-rtti; the game uses both.
 # -Os: the ARM9 binary has to fit next to the heap.
-CXXFLAGS	:= -std=gnu++17 -fexceptions -frtti -Os -w \
+# -g: debug info stays in the .elf (gdb via melonDS, addr2line), not the ROM
+CXXFLAGS	:= -std=gnu++17 -fexceptions -frtti -Os -g -w \
 		   $(addprefix -iquote ,$(QUOTEDIRS)) \
 		   -include $(DSPORT)/include/nds_mutex.h -include pthread.h
-CFLAGS		:= -Os -w
+CFLAGS		:= -Os -g -w
 
 # game data (ds-port/tools/stage_data.sh)
 NITROFSDIR	:= nitrofs

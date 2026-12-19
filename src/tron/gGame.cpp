@@ -26,6 +26,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "eEventNotification.h"
+#ifdef __NDS__
+// progress report on the bottom screen (ds-port/src/nds_main.cpp)
+#include "nds_port.h"
+#include <stdio.h>
+#define NDS_CHECKPOINT( what ) nds_Checkpoint( what )
+#else
+#define NDS_CHECKPOINT( what )
+#endif
 #include "gStuff.h"
 #include "eSoundMixer.h"
 #include "eGrid.h"
@@ -1509,7 +1517,9 @@ static void cp(){
 static eLadderLogWriter sg_gameEndWriter( "GAME_END", true, "time_string+" );
 
 static void own_game( nNetState enter_state ){
+    NDS_CHECKPOINT( "own_game" );
     tNEW(gGame);
+    NDS_CHECKPOINT( "gGame" );
     se_MakeGameTimer();
 #ifndef DEDICATED
     stc_fastestSpeedRound = .0;
@@ -1529,6 +1539,7 @@ static void own_game( nNetState enter_state ){
 }
 
 void sg_SinglePlayerGame(){
+    NDS_CHECKPOINT( "local game" );
     sn_SetNetState(nSTANDALONE);
 
     update_settings();
@@ -3058,6 +3069,13 @@ void gGame::StateUpdate(){
 
         // unsigned short int mes1 = 1, mes2 = 1, mes3 = 1, mes4 = 1, mes5 = 1;
 
+#ifdef __NDS__
+        {
+            char line[24];
+            snprintf( line, sizeof( line ), "state %d", int( state ) );
+            NDS_CHECKPOINT( line );
+        }
+#endif
         switch (state){
         case GS_DELETE_GRID:
             // sr_con.autoDisplayAtNewline=true;
@@ -3209,8 +3227,10 @@ void gGame::StateUpdate(){
             if ( synced_ )
                 ePlayerNetID::Update();
 
+            NDS_CHECKPOINT( "init objects.." );
             init_game_objects(grid);
 
+            NDS_CHECKPOINT( "objects" );
             eTeam::WriteOnlinePlayers();
 
             // do round begin stuff
@@ -3228,9 +3248,12 @@ void gGame::StateUpdate(){
             }
 
             // do the first analysis of the round, now is the time to get it used to the number of teams
+            NDS_CHECKPOINT( "born" );
             Analysis( -1000 );
 
+            NDS_CHECKPOINT( "analysis" );
             s_Timestep(grid, se_GameTime(), false);
+            NDS_CHECKPOINT( "timestep" );
             SetState(GS_TRANSFER_OBJECTS,GS_CAMERA);
 
             if (sn_GetNetState() == nCLIENT && just_connected){
@@ -4897,6 +4920,7 @@ void sg_EnterGameCore( nNetState enter_state ){
 
     //gStatistics - original load call
 
+    NDS_CHECKPOINT( "game loop" );
     uMenu::SetIdle(gameloop_idle);
     sr_con.autoDisplayAtSwap=true;
     bool goon=true;
@@ -4976,6 +5000,9 @@ void sg_EnterGame( nNetState enter_state )
     }
     catch (tException const & e)
     {
+#ifdef __NDS__
+        fprintf( stderr, "game aborted: %s: %s\n", (char const *)e.GetName(), (char const *)e.GetDescription() );
+#endif
         // cleanup
         sg_EnterGameCleanup();
 

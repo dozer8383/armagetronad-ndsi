@@ -213,6 +213,12 @@ void eLegacyWavData::Load()
 
     loadError = true;
 
+#ifdef __NDS__
+    // no sound on the DS yet (ds-port/ROADMAP.txt, phase 5): leave the sound
+    // unloaded instead of failing the game with a missing-file error
+    return;
+#endif
+
     alt=false;
 
     const tPath& path = tDirectories::Data();
