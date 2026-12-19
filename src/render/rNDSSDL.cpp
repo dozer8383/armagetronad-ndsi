@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_port.h"
 #include "nds_bottom.h"
 #include "nds_hud.h"
+#include "nds_net.h"
 
 void sr_ndsNewFrame(); // rNDSRender.cpp
 int sr_ndsPolygonCount();
@@ -710,6 +711,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
 
     // bottom screen changes of the last frame (HUD, status row)
     nds_HudEndFrame();
+    nds_NetPoll();
     nds_BottomFlush();
 
     // the geometry engine swaps at the next vblank; translucent polygons are
@@ -739,7 +741,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
     if ( now - last >= 1000 )
     {
         char line[40];
-        snprintf( line, sizeof( line ), "fps %d s %d p %d e %d", frames, sent, polys, stackErrors );
+        snprintf( line, sizeof( line ), "fps %d s %d p %d e %d  %s", frames, sent, polys, stackErrors, nds_NetTag() );
         nds_Status( line );
         frames = 0;
         stackErrors = 0;

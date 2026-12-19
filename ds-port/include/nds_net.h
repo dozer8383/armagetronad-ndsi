@@ -1,0 +1,28 @@
+/* Nintendo DS(i) port: Wi-Fi (nds_net.cpp). */
+#ifndef NDS_NET_H
+#define NDS_NET_H
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Starts DSWiFi (DSi mode when available) and connects in the background
+ * to the access points saved in the console's settings. */
+void nds_NetInit( void );
+
+/* Follows the connection; call once per frame. Logs state changes. */
+void nds_NetPoll( void );
+
+/* Connected with an IP address. */
+bool nds_NetConnected( void );
+
+/* Short state for the status row ("wifi ok", "wifi ...", ...). */
+char const * nds_NetTag( void );
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

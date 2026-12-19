@@ -1,6 +1,7 @@
 /* Nintendo DS(i) port: startup (see nds_port.h). */
 #include "nds_port.h"
 #include "nds_bottom.h"
+#include "nds_net.h"
 
 #include <nds.h>
 #include <fat.h>
@@ -93,6 +94,9 @@ void nds_Startup( void )
         mkdir( isDSiMode() ? "sd:/data" : "fat:/data", 0777 );
         mkdir( nds_UserDir(), 0777 );
     }
+
+    // Wi-Fi connects in the background while the game starts up
+    nds_NetInit();
     printf( "user dir %s\n", nds_UserDir() );
 
 
