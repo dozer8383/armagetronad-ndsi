@@ -58,6 +58,7 @@ void sr_ndsTexCoord( float u, float v );
 void sr_ndsBegin( GLenum mode );
 void sr_ndsEnd();
 void sr_ndsRect( float x1, float y1, float x2, float y2 );
+void sr_ndsNewFrame( void );      // per-frame counters (call after the swap)
 void sr_ndsMatrixMode( GLenum mode );
 void sr_ndsLoadIdentity();
 void sr_ndsTranslate( float x, float y, float z );

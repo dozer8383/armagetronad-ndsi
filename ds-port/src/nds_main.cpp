@@ -115,6 +115,14 @@ extern "C" const char * nds_UserDir( void )
     return isDSiMode() ? "sd:/data/armagetronad" : "fat:/data/armagetronad";
 }
 
+void nds_Status( char const * text )
+{
+    // last row of the progress pane, overwritten in place
+    consoleSelect( &s_progress );
+    printf( "\x1b[8;0H%-31.31s", text );
+    consoleSelect( &s_log );
+}
+
 void nds_Checkpoint( char const * what )
 {
     unsigned ms = (unsigned)( NDS_GetMicroseconds() / 1000 );

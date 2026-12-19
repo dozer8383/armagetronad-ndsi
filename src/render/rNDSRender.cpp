@@ -76,6 +76,7 @@ u32   s_texParam = 0, s_palParam = 0;
 bool  s_texEnabled = false;
 inline bool TexturingActive() { return s_texEnabled && s_texParam != 0; }
 int   s_polyCount = 0;
+int   s_depthLayer = 0;
 
 const u32 NO_STATE = 0xffffffff;
 
@@ -171,7 +172,7 @@ public:
     ndsRenderer()
     : prim_( P_NONE ), count_( 0 ), total_( 0 ), u_( 0 ), v_( 0 ),
       color_( RGB15( 31, 31, 31 ) ), alpha_( 31 ),
-      blend_( false ), cull_( false ), modelview_( true ),
+      blend_( false ), cull_( false ), modelview_( true ), depthTest_( true ),
       recording_( 0 ), recList_( 0 ),
       batchMode_( NO_STATE ), lastFmt_( NO_STATE ), lastColor_( NO_STATE ),
       savedFmt_( NO_STATE ), savedModelview_( true )
@@ -310,7 +311,12 @@ public:
         case ALPHA_TEST:
             if ( c ) (glEnable)( GL_ALPHA_TEST ); else (glDisable)( GL_ALPHA_TEST );
             break;
-        default: // DEPTH_TEST, SMOOTH_SHADE, Z_OFFSET: not supported, ignored
+        case DEPTH_TEST:
+            // the DS always depth-tests; see s_depthLayer
+            End();
+            depthTest_ = c;
+            break;
+        default: // SMOOTH_SHADE, Z_OFFSET: not supported, ignored
             break;
         }
     }
@@ -557,16 +563,21 @@ private:
             batchMode_ = mode;
         }
 
+        // depth test off (2D overlays): the hardware still tests "less", so
+        // equal-z quads drawn later would be rejected. Move every polygon one
+        // v16 step nearer than the previous one (painter's order, like GL2D).
+        int zBias = depthTest_ ? 0 : ++s_depthLayer;
+
         bool tex = TexturingActive();
-        Out( a, tex );
-        Out( b, tex );
-        Out( c, tex );
+        Out( a, tex, zBias );
+        Out( b, tex, zBias );
+        Out( c, tex, zBias );
         if ( d )
-            Out( *d, tex );
+            Out( *d, tex, zBias );
         ++s_polyCount;
     }
 
-    void Out( ndsVertex const & v, bool tex )
+    void Out( ndsVertex const & v, bool tex, int zBias )
     {
         if ( v.color != lastColor_ )
         {
@@ -575,7 +586,9 @@ private:
         }
         if ( tex )
             Cmd1( FIFO_TEX_COORD, TEXTURE_PACK( v.u, v.v ) );
-        Cmd2( FIFO_VERTEX16, VERTEX_PACK( v.x, v.y ), static_cast< u16 >( v.z ) );
+        int z = v.z - zBias;
+        if ( z < -32768 ) z = -32768;
+        Cmd2( FIFO_VERTEX16, VERTEX_PACK( v.x, v.y ), static_cast< u16 >( z ) );
     }
 
     Prim      prim_;
@@ -584,7 +597,7 @@ private:
     t16       u_, v_;
     rgb       color_;
     u8        alpha_;
-    bool      blend_, cull_, modelview_;
+    bool      blend_, cull_, modelview_, depthTest_;
 
     std::vector< u32 > * recording_;
     ndsList * recList_;
@@ -642,6 +655,7 @@ void sr_ndsEnableTexturing( bool enable )
 
 int sr_ndsPolygonCount()          { return s_polyCount; }
 void sr_ndsResetPolygonCount()    { s_polyCount = 0; }
+void sr_ndsNewFrame()             { s_polyCount = 0; s_depthLayer = 0; }
 
 GLuint sr_ndsGenList()
 {
@@ -766,6 +780,8 @@ void sr_ndsEnable( int cap, bool enable )
             renderer->SetFlag( rRenderer::BACKFACE_CULL, enable );
         if ( cap & GL_BLEND )
             renderer->SetFlag( rRenderer::ALPHA_BLEND, enable );
+        if ( cap & GL_DEPTH_TEST )
+            renderer->SetFlag( rRenderer::DEPTH_TEST, enable );
     }
 
     if ( cap & GL_TEXTURE_2D )

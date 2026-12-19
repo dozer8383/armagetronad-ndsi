@@ -429,9 +429,11 @@ static void welcome(){
     rSysDep::SwapGL();
 
     sr_textOut = textOutBack;
+    NDS_CHECKPOINT( "language menu" );
     sg_StartupLanguageMenu();
 
     sr_textOut = textOutBack;
+    NDS_CHECKPOINT( "player menu" );
     sg_StartupPlayerMenu();
 
     st_FirstUse=false;
@@ -982,6 +984,7 @@ int main(int argc,char **argv){
 
                     //std::cout << "init sound\n";
 
+                    NDS_CHECKPOINT( "welcome" );
                     welcome();
 
                     //std::cout << "atexit\n";

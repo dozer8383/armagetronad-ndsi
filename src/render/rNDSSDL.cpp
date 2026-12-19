@@ -30,6 +30,12 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #if !defined(DEDICATED) && defined(__NDS__)
 
 #include "rNDSSDL.h"
+#include "nds_port.h"
+
+void sr_ndsNewFrame(); // rNDSRender.cpp
+
+// status row; the game ROM has the real one (ds-port/src/nds_main.cpp)
+extern "C" __attribute__(( weak )) void nds_Status( char const * ) {}
 
 #include <nds.h>
 
@@ -647,6 +653,11 @@ SDL_GLContext SDL_GL_CreateContext( SDL_Window * window )
         lcdMainOnTop();
 
         glInit();
+        // glInit resets DISP3DCNT; the renderer may already exist (the game
+        // creates it before the window), so restore what it relies on:
+        // texturing and blending are decided per polygon
+        glEnable( GL_TEXTURE_2D );
+        glEnable( GL_BLEND );
         glClearColor( 0, 0, 0, 31 );
         glClearPolyID( 63 );
         glClearDepth( GL_MAX_DEPTH );
@@ -666,9 +677,28 @@ int SDL_GL_SetSwapInterval( int interval ) { return interval == 1 ? 0 : -1; }
 
 void SDL_GL_SwapWindow( SDL_Window * )
 {
-    // the geometry engine swaps at the next vblank
-    glFlush( 0 );
+    // polygons/vertices of the frame just submitted (counted before the swap)
+    int polys = GFX_POLYGON_RAM_USAGE, verts = GFX_VERTEX_RAM_USAGE;
+
+    // the geometry engine swaps at the next vblank; translucent polygons are
+    // drawn in submission order (GL behaviour) instead of sorted by Y
+    glFlush( GL_TRANS_MANUALSORT );
+    sr_ndsNewFrame();
     swiWaitForVBlank();
+
+    // frame rate and geometry load on the status row, once a second
+    static int frames = 0;
+    static uint32_t last = 0;
+    ++frames;
+    uint32_t now = SDL_GetTicks();
+    if ( now - last >= 1000 )
+    {
+        char line[40];
+        snprintf( line, sizeof( line ), "fps %d poly %d vert %d", frames, polys, verts );
+        nds_Status( line );
+        frames = 0;
+        last = now;
+    }
 }
 
 void * SDL_GL_GetProcAddress( char const * ) { return 0; }

@@ -16,6 +16,9 @@ void nds_Startup( void );
  * declared in aa_config.h, where it backs USER_DATA_DIR. */
 const char * nds_UserDir( void );
 
+/* Overwrites the status row (bottom of the progress pane). */
+void nds_Status( const char * text );
+
 /* Prints a progress line with the time since startup and the free heap. */
 void nds_Checkpoint( char const * what );
 

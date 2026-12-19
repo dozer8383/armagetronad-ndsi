@@ -259,7 +259,10 @@ void rSurface::Create( char const * fileName, tPath const *path )
         surface_ = sr_ndsHeaderSurface( image->width, image->height );
     }
     else
+    {
+        fprintf( stderr, "texture missing: %s\n", (char const *)file );
         delete image;
+    }
 #elif !defined(DEDICATED)
     sr_LockSDL();
 
@@ -762,7 +765,8 @@ void rISurfaceTexture::Upload( rSurface const & surface )
     rNDSImage const * image = surface.GetNDSImage();
     if ( image && !ModifiesImage() )
     {
-        sr_ndsUploadImage( *image, repx_, repy_, ndsTex_ );
+        if ( !sr_ndsUploadImage( *image, repx_, repy_, ndsTex_ ) )
+            fprintf( stderr, "texture upload failed (%dx%d, VRAM full?)\n", image->width, image->height );
     }
     else
     {

@@ -71,7 +71,9 @@ bool Upload( int format, int w, int h, void const * texels,
 {
     sr_ndsUnloadTexture( tex );
 
-    int params = TEXGEN_TEXCOORD
+    // TEXGEN_OFF: texture coordinates are used as sent; the texture matrix
+    // (which the game sets for effects the DS port drops) is ignored
+    int params = TEXGEN_OFF
                | ( repeatS ? GL_TEXTURE_WRAP_S : 0 )
                | ( repeatT ? GL_TEXTURE_WRAP_T : 0 )
                | ( color0Transparent ? GL_TEXTURE_COLOR0_TRANSPARENT : 0 );
@@ -225,6 +227,7 @@ void sr_ndsUnloadTexture( rNDSTexture & tex )
 
 void sr_ndsSelectTexture( rNDSTexture const * tex )
 {
+
     if ( tex && tex->name )
     {
         sr_ndsBindTexture( tex->texParam, tex->palParam, tex->width, tex->height );

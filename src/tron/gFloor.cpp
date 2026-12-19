@@ -165,8 +165,15 @@ static void MenuBackground(){
 
         double x1=tSysTimeFloat()/3.0;
         double y1=tSysTimeFloat()/5.0;
+#ifdef __NDS__
+        // texture coordinates are 12.4 fixed point (+-2048 texels): 16 repeats
+        // of a 128 texel floor would overflow, and the screen is small anyway
+        REAL width=8;
+        REAL height=6;
+#else
         REAL width=16;
         REAL height=12;
+#endif
 
         GLfloat tm[4][4]={{.8,.2,0,0},
                           {-.2,.8,0,0},
