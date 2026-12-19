@@ -30,6 +30,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 
 #include "rFont.h"
+#ifdef __NDS__
+#include "rScreen.h"
+#endif
 #include <numeric>
 
 namespace cWidget {
@@ -48,6 +51,12 @@ bool Label::Process(tXmlParser::node cur) {
 
 void Label::Render()
 {
+    // line height and text size; the cockpit sizes (a few percent of the
+    // screen) are smaller than the DS bitmap font, so rows would overlap
+    float lineHeight = m_size.y;
+#ifdef __NDS__
+    lineHeight = std::max( lineHeight, 11.f * 2.f / sr_screenHeight );
+#endif
     std::deque<std::deque<tString> > contents;
     unsigned maxlen = 0;
     {
@@ -65,7 +74,7 @@ void Label::Render()
                 for(std::deque<tValue::Set>::iterator k(j->begin()); k!=j->end(); ++k) {
                     result += k->GetVal().GetString();
                 }
-                float size = rTextField::GetTextLength(result, m_size.y, true);
+                float size = rTextField::GetTextLength(result, lineHeight, true);
                 if(size > *m) {
                     *m = size;
                 }
@@ -73,32 +82,42 @@ void Label::Render()
             }
         }
     }
+    tCoord position = m_position;
+#ifdef __NDS__
+    // keep the rows on screen (labels near the bottom edge would be pushed off)
+    {
+        float lowest = position.y - m_table.size() * lineHeight
+                       - ( m_captionloc == bottom ? lineHeight : 0 );
+        if ( lowest < -.98 )
+            position.y += -.98 - lowest;
+    }
+#endif
     if(m_captionloc != off) {
         int height = m_table.size();
         float width = std::accumulate(coloumns.begin(), coloumns.end(), float()) + (maxlen - 1)*m_size.x;
 
-        tCoord captionloc(m_position.x + (width-rTextField::GetTextLength(m_caption, m_size.y))/2., 0);
+        tCoord captionloc(position.x + (width-rTextField::GetTextLength(m_caption, lineHeight))/2., 0);
         if(m_captionloc == top) {
-            captionloc.y = m_position.y + m_size.y;
+            captionloc.y = position.y + lineHeight;
         } else if(m_captionloc) {
-            captionloc.y = m_position.y - height*m_size.y;
+            captionloc.y = position.y - height*lineHeight;
         }
-        rTextField c(captionloc.x,captionloc.y,m_size.y,sr_fontCockpit);
+        rTextField c(captionloc.x,captionloc.y,lineHeight,sr_fontCockpit);
         c<<m_caption;
     }
 
-    tCoord pos(0.,m_position.y);
+    tCoord pos(0.,position.y);
     //now displaying the results
     {
         for(std::deque<std::deque<tString> >::iterator i(contents.begin()); i != contents.end(); ++i) {
-            pos.x = m_position.x;
+            pos.x = position.x;
             std::deque<float>::iterator m(coloumns.begin());
             for(std::deque<tString>::iterator j(i->begin()); j != i->end(); ++j, ++m) {
-                rTextField c(pos.x,pos.y,m_size.y, sr_fontCockpit);
+                rTextField c(pos.x,pos.y,lineHeight, sr_fontCockpit);
                 c<<*j;
                 pos.x += *m+m_size.x;
             }
-            pos.y -= m_size.y;
+            pos.y -= lineHeight;
         }
     }
 }

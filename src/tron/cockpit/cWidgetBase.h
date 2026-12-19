@@ -208,6 +208,7 @@ protected:
     int m_captionloc; //!< The caption location
     WithCaption() : Base(), m_captionloc(off) {}; //!< Default constructor
 public:
+    tString const & GetCaption() const { return m_caption; } //!< the caption text
     bool Process(tXmlParser::node cur); //!< Processes a Caption node or passes on to Base::Process()
 };
 

@@ -12,6 +12,10 @@ extern "C" {
  * reservoir bar (0 .. 1). */
 void nds_HudMeters( float speed, float maxSpeed, float rubber, float maxRubber, float brakes );
 
+/* Enemies/friends alive (top row) and the round's fastest player (row
+ * under the speed dial; empty: nothing). */
+void nds_HudInfo( int enemies, int friends, char const * fastest );
+
 /* Called once per frame (SDL_GL_SwapWindow): clears what wasn't updated. */
 void nds_HudEndFrame( void );
 

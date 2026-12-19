@@ -36,6 +36,8 @@ bool  s_shown = false;     // meters drawn
 bool  s_updated = false;   // nds_HudMeters called since the last frame
 int   s_rubberPx = -1, s_brakesPx = -1, s_needleAngle = -1000;
 char  s_speedText[16], s_rubberText[16], s_brakesText[16], s_maxText[16];
+char  s_enemiesText[24], s_friendsText[24], s_fastestText[64];
+const int INFO_TOP_Y = 2, INFO_BOTTOM_Y = 80;
 
 struct Stop { float at, r, g, b; };
 
@@ -182,6 +184,7 @@ void DrawStatic()
     s_rubberPx = s_brakesPx = -1;
     s_needleAngle = -1000;
     s_speedText[0] = s_rubberText[0] = s_brakesText[0] = s_maxText[0] = 0;
+    s_enemiesText[0] = s_friendsText[0] = s_fastestText[0] = 0;
 }
 
 } // namespace
@@ -225,6 +228,23 @@ void nds_HudMeters( float speed, float maxSpeed, float rubber, float maxRubber, 
         strcpy( s_maxText, text );
         nds_BottomFill( DIAL_CX + DIAL_R - 10, DIAL_CY + 3, 24, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
         nds_BottomText( DIAL_CX + DIAL_R + 2 - nds_BottomTextWidth( text ), DIAL_CY + 3, NDS_COLOR_DIM, text );
+    }
+}
+
+void nds_HudInfo( int enemies, int friends, char const * fastest )
+{
+    if ( !s_shown )
+        return;
+    char text[24];
+    snprintf( text, sizeof( text ), "Enemies: %d", enemies );
+    Value( s_enemiesText, text, RUBBER_X + BAR_W / 2, INFO_TOP_Y, BAR_W + 8, NDS_COLOR_RED );
+    snprintf( text, sizeof( text ), "Friends: %d", friends );
+    Value( s_friendsText, text, BRAKES_X + BAR_W / 2, INFO_TOP_Y, BAR_W + 8, NDS_COLOR_GREEN );
+    if ( strcmp( fastest, s_fastestText ) )
+    {
+        snprintf( s_fastestText, sizeof( s_fastestText ), "%s", fastest );
+        nds_BottomFill( 0, INFO_BOTTOM_Y, 256, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
+        TextCentered( 128, INFO_BOTTOM_Y, NDS_COLOR_YELLOW, s_fastestText );
     }
 }
 

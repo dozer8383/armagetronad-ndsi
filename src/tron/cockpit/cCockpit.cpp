@@ -751,9 +751,15 @@ void cCockpit::Render() {
                             continue; //not handled, no sense?!
                         }
 #ifdef __NDS__
-                        // meters are on the bottom screen (RenderNDS)
+                        // meters, player status and fastest player are on the
+                        // bottom screen (RenderNDS); the labels along the
+                        // bottom edge don't fit side by side in 256 pixels.
+                        // Scores stay; ping is in the score table.
                         if ( dynamic_cast< cWidget::BarGauge * >( &**i ) )
                             continue;
+                        if ( cWidget::Label * label = dynamic_cast< cWidget::Label * >( &**i ) )
+                            if ( label->GetCaption() != "Scores" )
+                                continue;
 #endif
                         if ((*i)->Active()) {
                             (*i)->Render();
@@ -812,6 +818,16 @@ void cCockpit::RenderNDS() {
                    ceil( m_FocusCycle->MaximalSpeed() / 10. ) * 10,
                    m_FocusCycle->GetRubber(), sg_rubberCycle,
                    m_FocusCycle->GetBrakingReservoir() );
+
+    tString fastest;
+    tString fastestName( tColoredString::RemoveColors( cb_FastestNameRound()->GetString() ) );
+    if ( fastestName.Len() > 1 )
+    {
+        char speed[16];
+        snprintf( speed, sizeof( speed ), "%.1f", cb_FastestSpeedRound()->GetFloat() );
+        fastest << "Fastest: " << fastestName << " (" << speed << ")";
+    }
+    nds_HudInfo( cb_AliveEnemies()->GetInt(), cb_AliveTeammates()->GetInt(), fastest );
 }
 #endif
 
@@ -874,7 +890,11 @@ static void display_cockpit_lucifer() {
 #endif
     }
 
+#ifndef __NDS__
+    // the "top" viewport widgets (clock, time/fps/song label): not on the DS,
+    // fps is on the bottom screen's status row
     static_cockpit.Render();
+#endif
 
 #if 0	// Testing ground :)
     vValue::Expr::Core::Base *test = vValue::Parser::parse(tString("10"));
