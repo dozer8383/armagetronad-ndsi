@@ -42,8 +42,15 @@ Phase 2 - first local game (single player vs AI)
       zone/fortress objects used by the default settings.
   2.3 Camera: chase cam first, then the other camera modes (custom, internal,
       free, smart); check near/far planes and world scale on the real arena.
-  2.4 HUD on the top screen: speed/brake meters, scores, alive count,
-      messages, round countdown; layout for 256x192.
+  2.4 HUD split across both screens (user's design):
+      - bottom screen, top half: speed/rubber/brake meters, scores, alive
+        count, spaced out. Drawn with the sub engine's 2D hardware (tiles,
+        sprites, small-font text layer), since only one screen gets 3D. This
+        also takes HUD polygons/text off the top screen (helps 30 fps).
+      - bottom screen, bottom half: the debug log in a smaller font (DEBUG=1
+        builds); release builds can use that half for scoreboard/minimap.
+      - top screen: only what belongs in the 3D view (centre messages,
+        round countdown, player names), laid out for 256x192.
   2.5 Round flow: round start, death, round end, next round, back to menu.
 
 Phase 3 - controls
@@ -71,9 +78,8 @@ Phase 5 - sound and the bottom screen
       time; engine sound pitch follows speed, turn/explosion/announcer.
   5.2 Music: stream the four tracks from NitroFS (ADPCM/PCM via maxmod
       streaming), title track in menus, playlist in game.
-  5.3 Bottom screen: replace the debug console in release builds with
-      something useful - scoreboard/minimap during play, on-screen keyboard
-      for names/chat. Keep the debug console behind DEBUG=1.
+  5.3 Bottom screen extras: on-screen keyboard for names/chat, scoreboard or
+      minimap in the lower half of release builds (HUD layout from 2.4).
 
 Phase 6 - real hardware
   6.1 Run on the user's DSi from SD (Unlaunch/TWiLight Menu): check timing,
