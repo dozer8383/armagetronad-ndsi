@@ -46,6 +46,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include <algorithm>
 #include <random>
 #include "rRender.h"
+#include "eNDSScoreTable.h"
 #include "rFont.h"
 #include "rSysdep.h"
 #include "nAuthentication.h"
@@ -7141,17 +7142,25 @@ void ePlayerNetID::DisplayScores()
 #ifndef DEDICATED
     if (sr_glOut){
         ::Color(1,1,1);
+#ifdef __NDS__
+        // below the console lines; 11 pixel rows
+        float y = se_ndsTableTop();
+        int maxPlayers = 9;
+        float const gap = se_ndsTableRow() * .5f;
+#else
         float y=.6;
+        int maxPlayers = 20;
+        float const gap = .06;
+#endif
 
         // print team ranking if there actually is a team with more than one player
-        int maxPlayers = 20;
         for ( int i = eTeam::teams.Len() - 1; i >= 0; --i )
         {
             if ( eTeam::teams[i]->NumPlayers() > 1 ||
                     ( eTeam::teams[i]->NumPlayers() == 1 && eTeam::teams[i]->Player(0)->Score() != eTeam::teams[i]->Score() ) )
             {
                 y = eTeam::RankingGraph(y);
-                y-=.06;
+                y-=gap;
                 maxPlayers -= ( eTeam::teams.Len() > 6 ? 6 : eTeam::teams.Len() ) + 2;
                 break;
             }
@@ -7266,24 +7275,49 @@ tString ePlayerNetID::Ranking( int MAX, bool cut ){
 float ePlayerNetID::RankingGraph( float y, int MAX ){
     SortByScore();
 
+    // columns (left aligned except score and ping) and row height
+#ifdef __NDS__
+    float const rowH = se_ndsTableRow(), textH = se_ndsTableText();
+    float const xName = se_ndsTableX( 8 ), xAlive = se_ndsTableX( 96 ), xScore = se_ndsTableX( 160 ),
+                xPing = se_ndsTableX( 196 ), xTeam = se_ndsTableX( 202 ), xInactive = se_ndsTableX( 166 );
+    int const nameChars = 17, teamChars = 10;
+#else
+    float const rowH = .06, textH = .06;
+    float const xName = -.7, xAlive = -.3, xScore = .05, xPing = .25, xTeam = .3, xInactive = .1;
+#endif
+
     if (se_PlayerNetIDs.Len()>0){
+#ifdef __NDS__
+        {
+            int rows = se_PlayerNetIDs.Len();
+            if ( MAX == rows + 1 )
+                MAX = rows;
+            if ( rows > MAX && MAX > 0 )
+                rows = MAX + 1; // "..."
+            se_ndsTableBox( y, rows + 1 );
+        }
+#endif
         tColoredString name;
         name << tColoredString::ColorString(1.,.5,.5)
         << tOutput("$player_scoretable_name");
-        DisplayText(-.7, y, .06, name.c_str(), sr_fontScoretable, -1);
+        DisplayText(xName, y, textH, name.c_str(), sr_fontScoretable, -1);
         tColoredString alive;
         alive << tOutput("$player_scoretable_alive");
-        DisplayText(-.3, y, .06, alive.c_str(), sr_fontScoretable, -1);
+        DisplayText(xAlive, y, textH, alive.c_str(), sr_fontScoretable, -1);
         tColoredString score;
         score << tOutput("$player_scoretable_score");
-        DisplayText(.05, y, .06, score.c_str(), sr_fontScoretable, 1);
+        DisplayText(xScore, y, textH, score.c_str(), sr_fontScoretable, 1);
         tColoredString ping;
         ping << tOutput("$player_scoretable_ping");
-        DisplayText(.25, y, .06, ping.c_str(), sr_fontScoretable, 1);
+        DisplayText(xPing, y, textH, ping.c_str(), sr_fontScoretable, 1);
         tColoredString team;
+#ifdef __NDS__
+        team << tOutput("$team_scoretable_name"); // "Member of Team:" doesn't fit
+#else
         team << tOutput("$player_scoretable_team");
-        DisplayText(.3, y, .06, team.c_str(), sr_fontScoretable, -1);
-        y-=.06;
+#endif
+        DisplayText(xTeam, y, textH, team.c_str(), sr_fontScoretable, -1);
+        y-=rowH;
 
         int max = se_PlayerNetIDs.Len();
 
@@ -7306,11 +7340,14 @@ float ePlayerNetID::RankingGraph( float y, int MAX ){
             if( se_warmup.IsWarmupMode() && p->ready)
                 prefix << tColoredString::ColorString(.5,1,.5) << 'R';
             if(prefix.Len())
-                DisplayText(-.704 - (prefix.Len() * .00075), y, .06, prefix.c_str(), sr_fontScoretable, 1);
+                DisplayText(xName - .004 - (prefix.Len() * .00075), y, textH, prefix.c_str(), sr_fontScoretable, 1);
 
             tColoredString name;
             name << *p;
-            DisplayText(-.7, y, .06, name.c_str(), sr_fontScoretable, -1);
+#ifdef __NDS__
+            name = se_ndsClip( name, nameChars );
+#endif
+            DisplayText(xName, y, textH, name.c_str(), sr_fontScoretable, -1);
             tColoredString alive;
             if ( p->Object() && p->Object()->Alive() )
             {
@@ -7322,39 +7359,42 @@ float ePlayerNetID::RankingGraph( float y, int MAX ){
                 alive << tColoredString::ColorString(1,0,0)
                 << tOutput("$player_scoretable_alive_no");
             }
-            DisplayText(-.3, y, .06, alive.c_str(), sr_fontScoretable, -1);
+            DisplayText(xAlive, y, textH, alive.c_str(), sr_fontScoretable, -1);
             tColoredString score;
             score << p->score;
-            DisplayText(.05, y, .06, score.c_str(), sr_fontScoretable, 1);
+            DisplayText(xScore, y, textH, score.c_str(), sr_fontScoretable, 1);
             if (p->IsActive())
             {
                 tColoredString ping;
                 ping << int(p->ping*1000);
-                DisplayText(.25, y, .06, ping.c_str(), sr_fontScoretable, 1);
+                DisplayText(xPing, y, textH, ping.c_str(), sr_fontScoretable, 1);
                 tString team = se_GetScoreTableTeamDescription( p );
+#ifdef __NDS__
+                team = se_ndsClip( team, teamChars );
+#endif
                 if ( !team.empty() )
                 {
-                    DisplayText(.3, y, .06, team.c_str(), sr_fontScoretable, -1);
+                    DisplayText(xTeam, y, textH, team.c_str(), sr_fontScoretable, -1);
                 }
             }
             else {
                 tColoredString noone;
                 noone << tOutput("$player_scoretable_inactive");
-                DisplayText(.1, y, .06, noone.c_str(), sr_fontScoretable, -1);
+                DisplayText(xInactive, y, textH, noone.c_str(), sr_fontScoretable, -1);
             }
-            y-=.06;
+            y-=rowH;
         }
         if ( max < se_PlayerNetIDs.Len() )
         {
-            DisplayText(-.7, y, .06, "...", sr_fontScoretable, -1);
-            y-=.06;
+            DisplayText(xName, y, textH, "...", sr_fontScoretable, -1);
+            y-=rowH;
         }
 
     }
     else {
         tColoredString noone;
         noone << tOutput("$player_scoretable_nobody");
-        DisplayText(-.7, y, .06, noone.c_str(), sr_fontScoretable, -1);
+        DisplayText(xName, y, textH, noone.c_str(), sr_fontScoretable, -1);
     }
     return y;
 }

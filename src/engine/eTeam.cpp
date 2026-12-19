@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eTeam.h"
 #include "tSysTime.h"
 #include "rFont.h"
+#include "eNDSScoreTable.h"
 #include "nConfig.h"
 #include "eWarmup.h"
 #include "eLadderLog.h"
@@ -759,21 +760,38 @@ float eTeam::RankingGraph( float y, int MAX ){
 
     tColoredString ret;
 
+#ifdef __NDS__
+    float const rowH = se_ndsTableRow(), textH = se_ndsTableText();
+    float const xName = se_ndsTableX( 8 ), xScore = se_ndsTableX( 110 ),
+                xMembers = se_ndsTableX( 150 ), xAlive = se_ndsTableX( 200 );
+#else
+    float const rowH = .06, textH = .06;
+    float const xName = -.7, xScore = -.3, xMembers = -.1, xAlive = .3;
+#endif
+
     if (teams.Len()>0){
+#ifdef __NDS__
+        {
+            int rows = teams.Len();
+            if ( rows > MAX && MAX > 0 )
+                rows = MAX + 1;
+            se_ndsTableBox( y, rows + 1 );
+        }
+#endif
         tColoredString name;
         name << tColoredString::ColorString(1.,.5,.5)
         << tOutput("$team_scoretable_name");
-        DisplayText(-.7, y, .06, name.c_str(), sr_fontScoretable, -1);
+        DisplayText(xName, y, textH, name.c_str(), sr_fontScoretable, -1);
         tColoredString score;
         score << tOutput("$team_scoretable_score");
-        DisplayText(-.3, y, .06, score.c_str(), sr_fontScoretable, -1);
+        DisplayText(xScore, y, textH, score.c_str(), sr_fontScoretable, -1);
         tColoredString members;
         members << tOutput("$team_scoretable_members");
-        DisplayText(-.1, y, .06, members.c_str(), sr_fontScoretable, -1);
+        DisplayText(xMembers, y, textH, members.c_str(), sr_fontScoretable, -1);
         tColoredString alive;
         alive << tOutput("$team_scoretable_alive");
-        DisplayText(.3, y, .06, alive.c_str(), sr_fontScoretable, -1);
-        y-=.06;
+        DisplayText(xAlive, y, textH, alive.c_str(), sr_fontScoretable, -1);
+        y-=rowH;
 
         int max = teams.Len();
         if ( max > MAX && MAX > 0 )
@@ -784,13 +802,16 @@ float eTeam::RankingGraph( float y, int MAX ){
             eTeam *t = teams(i);
             tColoredString name;
             name << ColorString(t) << t->Name();
-            DisplayText(-.7, y, .06, name.c_str(), sr_fontScoretable, -1);
+#ifdef __NDS__
+            name = se_ndsClip( name, 19 );
+#endif
+            DisplayText(xName, y, textH, name.c_str(), sr_fontScoretable, -1);
             tColoredString score;
             score << t->score;
-            DisplayText(-.3, y, .06, score.c_str(), sr_fontScoretable, -1);
+            DisplayText(xScore, y, textH, score.c_str(), sr_fontScoretable, -1);
             tColoredString members;
             members << t->NumActivePlayers();
-            DisplayText(-.1, y, .06, members.c_str(), sr_fontScoretable, -1);
+            DisplayText(xMembers, y, textH, members.c_str(), sr_fontScoretable, -1);
             tColoredString alive;
             int alivep=t->AlivePlayers();
             if(alivep)
@@ -798,13 +819,13 @@ float eTeam::RankingGraph( float y, int MAX ){
             else
                 alive << tColoredString::ColorString(1,0,0);
             alive << alivep;
-            DisplayText(.3, y, .06, alive.c_str(), sr_fontScoretable, -1);
-            y-=.06;
+            DisplayText(xAlive, y, textH, alive.c_str(), sr_fontScoretable, -1);
+            y-=rowH;
         }
         if ( max < teams.Len() )
         {
-            DisplayText(-.7, y, .06, "...", sr_fontScoretable, -1);
-            y-=.06;
+            DisplayText(xName, y, textH, "...", sr_fontScoretable, -1);
+            y-=rowH;
         }
     }
     return y;
