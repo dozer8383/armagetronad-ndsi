@@ -185,7 +185,7 @@ public:
     ndsRenderer()
     : prim_( P_NONE ), count_( 0 ), total_( 0 ), u_( 0 ), v_( 0 ),
       color_( RGB15( 31, 31, 31 ) ), alpha_( 31 ),
-      blend_( false ), cull_( false ), modelview_( true ), depthTest_( true ),
+      blend_( false ), cull_( false ), modelview_( true ), projection_( false ), depthTest_( true ),
       recording_( 0 ), recList_( 0 ),
       batchMode_( NO_STATE ), lastFmt_( NO_STATE ), lastColor_( NO_STATE ),
       savedFmt_( NO_STATE ), savedModelview_( true )
@@ -276,14 +276,14 @@ public:
     {
         End();
         Cmd0( CMD_MTX_PUSH );
-        if ( !modelview_ && !recording_ && s_projScaleDepth < 8 )
+        if ( projection_ && !recording_ && s_projScaleDepth < 8 )
             s_projScaleStack[s_projScaleDepth++] = s_worldScale;
     }
     virtual void PopMatrix()
     {
         End();
         Cmd1( CMD_MTX_POP, 1 );
-        if ( !modelview_ && !recording_ && s_projScaleDepth > 0 )
+        if ( projection_ && !recording_ && s_projScaleDepth > 0 )
             SetWorldScaleRaw( s_projScaleStack[--s_projScaleDepth] );
     }
     virtual void IdentityMatrix()
@@ -291,7 +291,7 @@ public:
         End();
         Cmd0( CMD_MTX_IDENT );
         // a fresh projection is 2D until Perspective() says otherwise
-        if ( !modelview_ && !recording_ )
+        if ( projection_ && !recording_ )
             SetWorldScaleRaw( 1.0f );
     }
 
@@ -472,6 +472,7 @@ private:
         End();
         Cmd1( CMD_MTX_MODE, mode );
         modelview_ = ( mode == GL_MODELVIEW );
+        projection_ = ( mode == GL_PROJECTION );
         if ( recList_ )
             recList_->changesMode = true;
     }
@@ -629,7 +630,7 @@ private:
     t16       u_, v_;
     rgb       color_;
     u8        alpha_;
-    bool      blend_, cull_, modelview_, depthTest_;
+    bool      blend_, cull_, modelview_, projection_, depthTest_;
 
     std::vector< u32 > * recording_;
     ndsList * recList_;
