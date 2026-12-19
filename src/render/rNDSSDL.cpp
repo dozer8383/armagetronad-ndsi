@@ -702,6 +702,19 @@ void SDL_GL_SwapWindow( SDL_Window * )
     sr_ndsNewFrame();
     swiWaitForVBlank();
 
+    // still busy after the vblank: the swap didn't happen this time
+    static int late = 0, waits = 0;
+    if ( GFX_STATUS & ( 1 << 27 ) )
+    {
+        ++late;
+        // wait for the swap so the counters below are about shown frames
+        while ( GFX_STATUS & ( 1 << 27 ) )
+        {
+            swiWaitForVBlank();
+            ++waits;
+        }
+    }
+
     // frame rate and geometry load on the status row, once a second
     static int frames = 0;
     static uint32_t last = 0;
@@ -710,9 +723,11 @@ void SDL_GL_SwapWindow( SDL_Window * )
     if ( now - last >= 1000 )
     {
         char line[40];
-        snprintf( line, sizeof( line ), "fps %d poly %d vert %d", frames, polys, verts );
+        snprintf( line, sizeof( line ), "fps %d late %d w %d p %d v %d", frames, late, waits, polys, verts );
         nds_Status( line );
         frames = 0;
+        late = 0;
+        waits = 0;
         last = now;
     }
 }

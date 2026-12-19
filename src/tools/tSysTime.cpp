@@ -275,6 +275,22 @@ void GetTime( tTime & time )
 	time.seconds = (microseconds - time.microseconds)/1000000;
 }
 
+#elif defined(__NDS__)
+
+// DS: gettimeofday only counts whole seconds (the RTC), which made the game
+// run in one-second steps. Use the microsecond clock of the SDL stand-in
+// (ARM9 timer 2, render/rNDSSDL.cpp).
+#include <stdint.h>
+uint64_t NDS_GetMicroseconds( void );
+
+void GetTime( tTime & time )
+{
+    uint64_t us = NDS_GetMicroseconds();
+    time.seconds      = static_cast< int >( us / 1000000 );
+    time.microseconds = static_cast< int >( us % 1000000 );
+    st_timerIsStrictlyMonotonic = true;
+}
+
 #else // macosx
 
 #include <sys/time.h>
