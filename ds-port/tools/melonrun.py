@@ -36,11 +36,13 @@ MACROS = {
     'boot': ['sleep:7'],
     # language and first setup (the SD backup is from before first setup)
     'setup': ['key:x', 'sleep:2', 'key:x', 'sleep:2'],
-    # title menu -> Play Game -> Multiplayer
+    # title menu -> Play Game -> Multiplayer (A on its first item: Online Multiplayer)
     'nav-multi': ['key:x', 'sleep:2', 'key:Down', 'sleep:0.5', 'key:x', 'sleep:2'],
     # title menu -> local game against the AI
-    'nav-local': ['key:Down', 'sleep:1', 'key:x', 'sleep:2', 'key:x', 'sleep:2', 'key:x',
-                  'sleep:1.5', 'key:Down', 'sleep:0.5', 'key:Down', 'sleep:0.8', 'key:x', 'sleep:1'],
+    'nav-local': ['key:x', 'sleep:1.5', 'key:Down', 'sleep:0.4', 'key:Down', 'sleep:0.4',
+                  'key:x', 'sleep:1.5'],
+    # server browser (after nav-multi + A, wait for pings) -> first server
+    'join-first': ['key:Down', 'sleep:0.5', 'key:x'],
 }
 
 

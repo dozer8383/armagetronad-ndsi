@@ -34,6 +34,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_bottom.h"
 #include "nds_hud.h"
 #include "nds_net.h"
+#include "rNDSProfile.h"
+
+ndsProfState nds_prof;
 
 void sr_ndsNewFrame(); // rNDSRender.cpp
 int sr_ndsPolygonCount();
@@ -707,12 +710,13 @@ void SDL_GL_SwapWindow( SDL_Window * )
         ++stackErrors;
         GFX_STATUS |= 1 << 15;
     }
-    int polys = GFX_POLYGON_RAM_USAGE, verts = GFX_VERTEX_RAM_USAGE;
 
     // bottom screen changes of the last frame (HUD, status row)
     nds_HudEndFrame();
     nds_NetPoll();
     nds_BottomFlush();
+
+    NDS_PROFILE( NDS_PROF_WAIT );
 
     // the geometry engine swaps at the next vblank; translucent polygons are
     // drawn in submission order (GL behaviour) instead of sorted by Y
@@ -733,15 +737,27 @@ void SDL_GL_SwapWindow( SDL_Window * )
         }
     }
 
-    // frame rate and geometry load on the status row, once a second
+    // frame rate, geometry load and where the frame time went (ms per frame:
+    // net, sim, draw, wait, other) on the status row, once a second
     static int frames = 0;
     static uint32_t last = 0;
+    static unsigned lastFrameStart = 0;
     ++frames;
     uint32_t now = SDL_GetTicks();
     if ( now - last >= 1000 )
     {
-        char line[40];
-        snprintf( line, sizeof( line ), "fps %d s %d p %d e %d  %s", frames, sent, polys, stackErrors, nds_NetTag() );
+        unsigned frameNow = unsigned( NDS_GetMicroseconds() );
+        unsigned period = frameNow - lastFrameStart, other = period;
+        for ( int i = 0; i < NDS_PROF_COUNT; ++i )
+            other -= nds_prof.total[i];
+        int perFrame = frames * 1000;
+        char line[64];
+        snprintf( line, sizeof( line ), "%d fps %d p|n%u s%u d%u w%u o%u %s", frames, sent,
+                  nds_prof.total[NDS_PROF_NET] / perFrame, nds_prof.total[NDS_PROF_SIM] / perFrame,
+                  nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
+                  other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
+        memset( nds_prof.total, 0, sizeof( nds_prof.total ) );
+        lastFrameStart = frameNow;
         nds_Status( line );
         frames = 0;
         stackErrors = 0;

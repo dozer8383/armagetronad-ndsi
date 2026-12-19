@@ -53,6 +53,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "uMenu.h"
 #include "nConfig.h"
 #include "rScreen.h"
+#include "rNDSProfile.h"
 #include "rViewport.h"
 #include "rModel.h"
 #include "uInput.h"
@@ -1394,6 +1395,7 @@ void s_Timestep(eGrid *grid, REAL time,bool cam){
 
 #ifndef DEDICATED
 void RenderAllViewports(eGrid *grid){
+    NDS_PROFILE( NDS_PROF_DRAW );
     rViewportConfiguration *conf=rViewportConfiguration::CurrentViewportConfiguration();
 
     if (sr_glOut){
@@ -1689,6 +1691,7 @@ public:
 // receive network data
 void sg_Receive()
 {
+    NDS_PROFILE( NDS_PROF_NET );
     sn_Receive();
     if ( sn_GetNetState() == nSERVER )
     {
@@ -3586,6 +3589,7 @@ static int sg_timestepMaxCount = 10;
 static tSettingItem<int> sg_timestepMaxCountConf( "TIMESTEP_MAX_COUNT", sg_timestepMaxCount );
 
 void gGame::Timestep(REAL time,bool cam){
+    NDS_PROFILE( NDS_PROF_SIM );
 #ifdef DEBUG
     tMemManBase::Check();
 #endif
@@ -4649,7 +4653,10 @@ bool gGame::GameLoop(bool input){
 
     // do basic network receiving and sending. This pushes out all input the player makes as fast as possible.
     sg_Receive();
-    sn_SendPlanned();
+    {
+        NDS_PROFILE( NDS_PROF_NET );
+        sn_SendPlanned();
+    }
 
     if ( netstate != sn_GetNetState() )
     {
