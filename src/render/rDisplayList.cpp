@@ -258,7 +258,15 @@ rDisplayListFiller::rDisplayListFiller( rDisplayList & list, bool respectBlackli
 void rDisplayListFiller::Start( bool respectBlacklist )
 {
 #ifndef DEDICATED
+#ifdef __NDS__
+    // DS: replaying a list only copies packed commands into the geometry
+    // FIFO, while drawing directly costs ~40 us of float work per polygon;
+    // lists are always on (USE_DISPLAYLISTS defaults to off: only NVIDIA
+    // desktop drivers get them)
+    bool useList = list_.inhibit_ == 0 && !sr_currentFiller;
+#else
     bool useList = sr_useDisplayLists != rDisplayList_Off && list_.inhibit_ == 0 && !sr_currentFiller;
+#endif
 
     // don't ever use display lists if they are blacklisted
 #ifndef DEBUG_X

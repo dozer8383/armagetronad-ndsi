@@ -10,6 +10,10 @@ usage: melonrun.py STEP [STEP ...]
                         NAME-top.png / NAME-bottom.png (256x192 each)
   boot                  wait for the title menu (fixed delay)
 
+Options (before the steps):
+  --cfg TEXT            write TEXT as autoexec.cfg into the user dir on the SD
+                        image (e.g. --cfg "NUM_AIS 10" for a heavy local game)
+
 Environment: MELONDS (binary), MELON_CFG (XDG_CONFIG_HOME with a DSi-mode
 melonDS.toml), MELON_SD (SD image; restored from MELON_SD.bak first).
 Example (into a local game):
@@ -84,11 +88,20 @@ def script(steps):
 
 
 def main():
+    args = sys.argv[1:]
+    cfg = None
+    if args[:1] == ['--cfg']:
+        cfg, args = args[1], args[2:]
     if os.path.exists(SD + '.bak'):
         subprocess.run(['cp', SD + '.bak', SD], check=True)
+    if cfg is not None:
+        path = os.path.join(SCRATCH, 'autoexec.cfg')
+        with open(path, 'w') as f:
+            f.write(cfg.replace(';', '\n') + '\n')
+        subprocess.run(['mcopy', '-o', '-i', SD, path, '::/data/armagetronad/autoexec.cfg'], check=True)
     env = dict(os.environ, XDG_CONFIG_HOME=CFG, QT_QPA_PLATFORM='xcb')
     env.pop('WAYLAND_DISPLAY', None)
-    body = script(sys.argv[1:])
+    body = script(args)
     r = subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 640x480x24', 'bash', '-c', body], env=env)
     sys.exit(r.returncode)
 
