@@ -1,5 +1,6 @@
 /* Nintendo DS(i) port: startup (see nds_port.h). */
 #include "nds_port.h"
+#include "nds_bottom.h"
 
 #include <nds.h>
 #include <fat.h>
@@ -20,10 +21,6 @@ uint64_t NDS_GetMicroseconds( void );
 
 namespace
 {
-
-// bottom screen: progress pane (rows 0-8, BG1) above the scrolling log
-// (rows 10-23, BG0, stdout/stderr)
-PrintConsole s_progress, s_log;
 
 size_t FreeHeap()
 {
@@ -78,13 +75,8 @@ void nds_Startup( void )
     // main RAM; keep malloc out of that range
     reduceHeapSize( 128 * 1024 );
 
-    videoSetModeSub( MODE_0_2D );
-    vramSetBankC( VRAM_C_SUB_BG );
-    consoleInit( &s_log, 0, BgType_Text4bpp, BgSize_T_256x256, 22, 3, false, true );
-    consoleInit( &s_progress, 1, BgType_Text4bpp, BgSize_T_256x256, 23, 3, false, true );
-    consoleSetWindow( &s_progress, 0, 0, 32, 9 );
-    consoleSetWindow( &s_log, 0, 10, 32, 14 );
-    consoleSelect( &s_log );
+    // bottom screen: HUD above, log below (nds_bottom.h)
+    nds_BottomInit();
 
     nds_InstallCrashHandler(); // libnds' handler can't run in DSi mode
     NDS_GetMicroseconds(); // starts the clock
@@ -93,10 +85,8 @@ void nds_Startup( void )
 
     bool nitro = nitroFSInit( NULL );
     bool fat = fatInitDefault();
-    consoleSelect( &s_progress );
-    printf( "Armagetron Advanced %s\n", isDSiMode() ? "DSi mode" : "DS mode" );
-    printf( "nitrofs %s, sd/fat %s\n", nitro ? "ok" : "FAILED", fat ? "ok" : "none" );
-    consoleSelect( &s_log );
+    printf( "Armagetron Advanced, %s; nitrofs %s, sd %s\n",
+            isDSiMode() ? "DSi mode" : "DS mode", nitro ? "ok" : "FAILED", fat ? "ok" : "none" );
     if ( fat )
     {
         // user data and config (USER_DATA_DIR in aa_config.h)
@@ -146,24 +136,21 @@ extern "C" const char * nds_UserDir( void )
 
 void nds_ShowLog( void )
 {
-    // crash report: append to the log (the lines just before the crash
-    // usually explain it)
-    consoleSelect( &s_log );
+    // crash report: it goes into the log like everything else (the lines
+    // just before the crash usually explain it)
 }
 
 void nds_Status( char const * text )
 {
-    // last row of the progress pane, overwritten in place
-    consoleSelect( &s_progress );
-    printf( "\x1b[8;0H%-31.31s", text );
-    consoleSelect( &s_log );
+    // the row just above the log, overwritten in place
+    int y = NDS_LOG_TOP - 2 - NDS_FONT_HEIGHT;
+    nds_BottomFill( 0, y, 256, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
+    nds_BottomText( 0, y, NDS_COLOR_DIM, text );
 }
 
 void nds_Checkpoint( char const * what )
 {
     unsigned ms = (unsigned)( NDS_GetMicroseconds() / 1000 );
-    consoleSelect( &s_progress );
-    printf( "%3u.%03u %4uK %.17s\n", ms / 1000, ms % 1000,
+    printf( "\x1b[90m%3u.%03u %5uK %s\x1b[39m\n", ms / 1000, ms % 1000,
             (unsigned)( FreeHeap() / 1024 ), what );
-    consoleSelect( &s_log );
 }

@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rNDSSDL.h"
 #include "nds_port.h"
+#include "nds_bottom.h"
 
 void sr_ndsNewFrame(); // rNDSRender.cpp
 int sr_ndsPolygonCount();
@@ -705,6 +706,9 @@ void SDL_GL_SwapWindow( SDL_Window * )
         GFX_STATUS |= 1 << 15;
     }
     int polys = GFX_POLYGON_RAM_USAGE, verts = GFX_VERTEX_RAM_USAGE;
+
+    // bottom screen changes of the last frame (HUD, status row)
+    nds_BottomFlush();
 
     // the geometry engine swaps at the next vblank; translucent polygons are
     // drawn in submission order (GL behaviour) instead of sorted by Y
