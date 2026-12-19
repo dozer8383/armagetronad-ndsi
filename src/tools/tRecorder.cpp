@@ -927,6 +927,14 @@ void tBackgroundSyncEvent::Enter()
 
     entered_ = true;
 
+#ifdef __NDS__
+    // no background threads (tBackgroundProcess.h runs "background" tasks
+    // right away, in the foreground): nothing to wait for. Registering would
+    // leave a pointer to this (usually stack) object on the sync list after
+    // it is gone.
+    return;
+#endif
+
     // adds to sync list
     {
         boost::lock_guard< boost::mutex > lock( st_backgroundSyncEventsMutex );
@@ -953,6 +961,10 @@ void tBackgroundSyncEvent::Leave()
     tASSERT( entered_ );
 
     entered_ = false;
+
+#ifdef __NDS__
+    return; // see Enter()
+#endif
 
     // unlocks entry mutex
     sync_.entry_.unlock();

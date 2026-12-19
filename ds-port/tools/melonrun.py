@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Runs the game ROM in melonDS (git build, DSi mode) under Xvfb and drives it.
+
+usage: melonrun.py STEP [STEP ...]
+  sleep:S               wait
+  key:NAME[:HOLD]       X keysym through ds-port/tools/xinput.py (melonDS
+                        mapping in the scratch config: A=x, B=z, Select=BackSpace,
+                        Start=Return, L=q, R=w, D-pad = arrow keys)
+  shot:NAME             screenshot -> NAME.png in ds-port/game; also writes
+                        NAME-top.png / NAME-bottom.png (256x192 each)
+  boot                  wait for the title menu (fixed delay)
+
+Environment: MELONDS (binary), MELON_CFG (XDG_CONFIG_HOME with a DSi-mode
+melonDS.toml), MELON_SD (SD image; restored from MELON_SD.bak first).
+Example (into a local game):
+  melonrun.py boot nav-local sleep:4 shot:g
+"""
+import os
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GAME = os.path.join(HERE, '..', 'game')
+SCRATCH = os.path.expanduser('~/.hermes/cache/scratch')
+MELON = os.environ.get('MELONDS', os.path.expanduser('~/tools/melonDS-git/build/melonDS'))
+CFG = os.environ.get('MELON_CFG', os.path.join(SCRATCH, 'melon-cfg'))
+SD = os.environ.get('MELON_SD', os.path.join(SCRATCH, 'melon-dsi-sd.img'))
+
+# screen areas in the Xvfb root window (melonDS window at 0,0, menu bar above)
+TOP = '256x192+0+47'
+BOTTOM = '256x192+0+239'
+
+# named step sequences
+MACROS = {
+    'boot': ['sleep:7'],
+    # language and first setup (the SD backup is from before first setup)
+    'setup': ['key:x', 'sleep:2', 'key:x', 'sleep:2'],
+    # title menu -> Play Game -> Multiplayer
+    'nav-multi': ['key:x', 'sleep:2', 'key:Down', 'sleep:0.5', 'key:x', 'sleep:2'],
+    # title menu -> local game against the AI
+    'nav-local': ['key:Down', 'sleep:1', 'key:x', 'sleep:2', 'key:x', 'sleep:2', 'key:x',
+                  'sleep:1.5', 'key:Down', 'sleep:0.5', 'key:Down', 'sleep:0.8', 'key:x', 'sleep:1'],
+}
+
+
+def expand(steps):
+    for s in steps:
+        if s in MACROS:
+            yield from expand(MACROS[s])
+        else:
+            yield s
+
+
+def script(steps):
+    lines = ['set -m', f'cd {shlex.quote(GAME)}',
+             f'LIBGL_ALWAYS_SOFTWARE=1 {shlex.quote(MELON)} armagetronad-dsi.nds > melon.log 2>&1 &',
+             'MPID=$!',
+             # no window manager: keyboard focus follows the pointer
+             f'sleep 2; python3 {shlex.quote(os.path.join(HERE, "xinput.py"))} "move:128,200"']
+    keys = []
+
+    def flush():
+        if keys:
+            lines.append(f'python3 {shlex.quote(os.path.join(HERE, "xinput.py"))} {shlex.quote(";".join(keys))}')
+            keys.clear()
+
+    for s in expand(steps):
+        op, _, arg = s.partition(':')
+        if op in ('key', 'sleep'):
+            keys.append(s)
+        elif op == 'shot':
+            flush()
+            n = shlex.quote(arg)
+            lines.append(f'import -window root {n}.png && magick {n}.png -crop {TOP} +repage {n}-top.png'
+                         f' && magick {n}.png -crop {BOTTOM} +repage {n}-bottom.png')
+        else:
+            sys.exit(f'unknown step {s}')
+    flush()
+    lines += ['kill $MPID 2>/dev/null', 'sleep 0.5', 'kill -9 $MPID 2>/dev/null', 'true']
+    return '\n'.join(lines)
+
+
+def main():
+    if os.path.exists(SD + '.bak'):
+        subprocess.run(['cp', SD + '.bak', SD], check=True)
+    env = dict(os.environ, XDG_CONFIG_HOME=CFG, QT_QPA_PLATFORM='xcb')
+    env.pop('WAYLAND_DISPLAY', None)
+    body = script(sys.argv[1:])
+    r = subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 640x480x24', 'bash', '-c', body], env=env)
+    sys.exit(r.returncode)
+
+
+if __name__ == '__main__':
+    main()

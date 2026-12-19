@@ -546,12 +546,22 @@ void ANET_GetHostList( addrinfo const * info, nHostList & hostList, int net_host
     // iterate over addresses
     while (info)
     {
+        // IPv4 results may come with the size of the stack's largest
+        // address type (lwIP), and without a socket type when no hints were
+        // given (lwIP: one result, socket type 0, usable for UDP)
+        socklen_t addrlen = info->ai_addrlen;
+        if( info->ai_family == AF_INET && addrlen > socklen_t( sizeof( sockaddr_in ) ) )
+        {
+            addrlen = sizeof( sockaddr_in );
+        }
+        int socktype = info->ai_socktype ? info->ai_socktype : SOCK_DGRAM;
+
         // prepare host info, only interested in UDP
-        if( info->ai_addrlen <= nAddress::size && info->ai_socktype == SOCK_DGRAM )
+        if( addrlen <= nAddress::size && socktype == SOCK_DGRAM )
         {
             nHostInfo store;
             store.type.family   = info->ai_family;
-            store.type.type     = info->ai_socktype;
+            store.type.type     = socktype;
             store.type.protocol = info->ai_protocol;
             if( info->ai_canonname )
             {
@@ -561,7 +571,7 @@ void ANET_GetHostList( addrinfo const * info, nHostList & hostList, int net_host
             {
                 store.name = hostname;
             }
-            store.address.FromSockAddr( info->ai_addrlen, info->ai_addr );
+            store.address.FromSockAddr( addrlen, info->ai_addr );
             store.address.SetPort( net_hostport );
 
             // add it to list, avoid duplicates
@@ -1156,14 +1166,23 @@ public:
                 {
                     if( run->ai_family == AF_INET && run->ai_addr )
                     {
-                        // store values
-                        if( run->ai_addrlen <= nAddress::size )
+                        // store values. Some stacks (lwIP, used on the DS)
+                        // report the size of their largest address type
+                        // even for IPv4 results; an IPv4 address is a
+                        // sockaddr_in either way.
+                        addrinfo info = *run;
+                        if( info.ai_addrlen > socklen_t( sizeof( sockaddr_in ) ) )
                         {
-                            address.FromAddrInfoCore( *run );
+                            info.ai_addrlen = sizeof( sockaddr_in );
+                        }
+                        if( info.ai_addrlen <= nAddress::size )
+                        {
+                            address.FromAddrInfoCore( info );
                             address.SetPort( port_ );
                             success = true;
                         }
                     }
+                    run = run->ai_next;
                 }
                 freeaddrinfo( res );
             }
