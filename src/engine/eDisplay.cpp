@@ -246,6 +246,24 @@ static REAL z=0;
 
 // floor grid: lines every side units, 2*EXT+1 each way around (x,y), fading out
 static const int se_floorGridExtension = 10;
+#ifdef __NDS__
+// DS: the grid lines get the floor colour scaled by this (and faded by
+// distance in the colour, not alpha: opaque lines on the black sky look the
+// same and are cheaper). On the PC the same colour tints a filtered floor
+// texture, which looks darker than bare lines.
+static REAL se_floorGridBrightness = .5;
+static tSettingItem< REAL > se_floorGridBrightnessConf( "FLOOR_GRID_BRIGHTNESS", se_floorGridBrightness );
+
+static void se_FloorGridColor( REAL intens )
+{
+    REAL r, g, b;
+    se_FloorColor( r, g, b );
+    REAL k = intens * se_floorGridBrightness;
+    glColor3f( r * k, g * k, b * k );
+}
+#define se_glFloorColor( alpha, intens ) se_FloorGridColor( intens )
+#endif
+
 static void se_RenderFloorGrid( REAL x, REAL y, REAL side )
 {
     int const ext = se_floorGridExtension;
@@ -272,6 +290,9 @@ static void se_RenderFloorGrid( REAL x, REAL y, REAL side )
     }
     RenderEnd();
 }
+#ifdef __NDS__
+#undef se_glFloorColor
+#endif
 
 /* Try to get ride of these functions as it seems useless to use them instead of the cam parameter itself
 int           eGrid::NumberOfCameras(){return cameras.Len();}
@@ -494,11 +515,15 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
                 // The fade steps with the cell instead of sliding smoothly.
                 REAL side = se_GridSize();
                 static rDisplayList grid;
-                static REAL gridSide = 0;
-                if ( side != gridSide )
+                static REAL gridSide = 0, gridKey = -1;
+                REAL fr, fg, fb;
+                se_FloorColor( fr, fg, fb );
+                REAL key = ( fr + fg * 3 + fb * 9 ) * se_floorGridBrightness;
+                if ( side != gridSide || key != gridKey )
                 {
                     grid.Clear( 0 );
                     gridSide = side;
+                    gridKey = key;
                 }
 
                 ModelMatrix();
