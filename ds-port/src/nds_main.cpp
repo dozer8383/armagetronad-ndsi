@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <errno.h>
 
 #include <exception>
 #include <new>
@@ -103,6 +104,7 @@ void nds_Startup( void )
         mkdir( nds_UserDir(), 0777 );
     }
     printf( "user dir %s\n", nds_UserDir() );
+
 
     nds_Checkpoint( "startup" );
 }

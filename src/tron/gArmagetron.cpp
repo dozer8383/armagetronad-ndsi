@@ -883,11 +883,14 @@ int main(int argc,char **argv){
         NDS_CHECKPOINT( "AI players" );
 
         sg_LanguageInit();
+        NDS_CHECKPOINT( "language init" );
         atexit(tLocale::Clear);
 
         if ( commandLine.Execute() )
         {
+            NDS_CHECKPOINT( "command line run" );
             gCycle::PrivateSettings();
+            NDS_CHECKPOINT( "cycle settings" );
 
             {
                 std::ifstream t;
@@ -901,6 +904,7 @@ int main(int argc,char **argv){
                     //		#endif
                 }
             }
+            NDS_CHECKPOINT( "settings.cfg" );
 
             {
                 std::ofstream s;
@@ -917,6 +921,7 @@ int main(int argc,char **argv){
                     tERR_ERROR( error );
                 }
             }
+            NDS_CHECKPOINT( "scorelog" );
 
             {
                 std::ifstream t;
@@ -933,7 +938,9 @@ int main(int argc,char **argv){
 
             SDLCleanup sdlCleanup; // call SDL_Quit later
 
+            NDS_CHECKPOINT( "files checked" );
             sr_glRendererInit();
+            NDS_CHECKPOINT( "renderer" );
 
 #if SDL_VERSION_ATLEAST(2,0,0)
             SDL_SetEventFilter(&filter, 0);
@@ -947,6 +954,7 @@ int main(int argc,char **argv){
 
 #ifndef NOSOUND
             SDLSoundCleanup soundInitAndCleanup; // se_SoundInit() now, se_SoundExit() later
+            NDS_CHECKPOINT( "sound" );
 #endif
 
             NDS_CHECKPOINT( "init display" );

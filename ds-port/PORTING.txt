@@ -111,6 +111,13 @@ Game ROM (ds-port/game, verified booting in melonDS DS mode up to the configurat
   DS mode can't run the game; the DSi (16 MB) is the target, and melonDS needs DSi
   BIOS/firmware/NAND dumps for DSi mode.
 
+  Toolchain: BlocksDS 2.0.2 (wf-pacman -Syu). 1.20's libnds can't write the
+  DSi SD in melonDS; melonDS 1.1 hangs on SD writes too. Use melonDS built from
+  git (2026-12, SD/MMC fixes) - here ~/tools/melonDS-git/build/melonDS.
+  melonDS DSi mode: [DSi] BIOS9Path/BIOS7Path/FirmwarePath/NANDPath (console
+  dumps, never in git), [Emu] ConsoleType=1, [DSi.SD] Enable + ImagePath (a
+  mkfatimg image). Without the SD the ROM resets into the DSi system menu.
+
   melonDS SD for DS mode: mkfatimg <dir> image 65536 4096, then [DLDI] Enable,
   ImagePath in melonDS.toml (the ROM sees it as fat:).
 
