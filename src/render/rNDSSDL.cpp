@@ -697,6 +697,13 @@ void SDL_GL_SwapWindow( SDL_Window * )
     // polygons/vertices of the frame just submitted (counted before the swap)
     // submitted by the renderer vs kept by the hardware (after clipping)
     int sent = sr_ndsPolygonCount();
+    // matrix stack overflow/underflow (GXSTAT bit 15, acknowledged by writing 1)
+    static int stackErrors = 0;
+    if ( GFX_STATUS & ( 1 << 15 ) )
+    {
+        ++stackErrors;
+        GFX_STATUS |= 1 << 15;
+    }
     int polys = GFX_POLYGON_RAM_USAGE, verts = GFX_VERTEX_RAM_USAGE;
 
     // the geometry engine swaps at the next vblank; translucent polygons are
@@ -726,9 +733,10 @@ void SDL_GL_SwapWindow( SDL_Window * )
     if ( now - last >= 1000 )
     {
         char line[40];
-        snprintf( line, sizeof( line ), "fps %d s %d p %d v %d", frames, sent, polys, verts );
+        snprintf( line, sizeof( line ), "fps %d s %d p %d e %d", frames, sent, polys, stackErrors );
         nds_Status( line );
         frames = 0;
+        stackErrors = 0;
         late = 0;
         waits = 0;
         last = now;

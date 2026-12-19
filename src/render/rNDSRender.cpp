@@ -74,8 +74,18 @@ float s_arenaScale   = 1.0f;      // scale for 3D passes (sr_ndsSetArenaScale)
 // the world scale belongs to the projection: 3D (rViewport::Perspective)
 // uses the arena scale, anything else (2D overlays, menus) 1. Projection
 // push/pop saves and restores it with the matrix.
-float s_projScaleStack[8];
-int   s_projScaleDepth = 0;
+//
+// The hardware projection stack has a single entry, and the game nests
+// projection pushes (name labels over cycles -> cockpit), so the stack is
+// done in software: push reads the projection back (the clip matrix with an
+// identity modelview), pop loads it again.
+struct ndsSavedProjection
+{
+    s32   m[16];
+    float worldScale;
+};
+ndsSavedProjection s_projStack[8];
+int s_projDepth = 0;
 
 void SetWorldScaleRaw( float scale )
 {
@@ -100,6 +110,7 @@ const u32 CMD_MTX_IDENT = REG2ID( MATRIX_IDENTITY );
 const u32 CMD_MTX_MULT  = REG2ID( MATRIX_MULT4x4 );
 const u32 CMD_MTX_SCALE = REG2ID( MATRIX_SCALE );
 const u32 CMD_MTX_TRANS = REG2ID( MATRIX_TRANSLATE );
+const u32 CMD_MTX_LOAD4 = REG2ID( MATRIX_LOAD4x4 );
 
 inline v16 toV16( float f )
 {
@@ -275,16 +286,43 @@ public:
     virtual void PushMatrix()
     {
         End();
+        if ( projection_ && !recording_ )
+        {
+            if ( s_projDepth < 8 )
+            {
+                ndsSavedProjection & saved = s_projStack[s_projDepth++];
+                saved.worldScale = s_worldScale;
+                // clip = projection * modelview; make the modelview identity
+                Port( CMD_MTX_MODE ) = GL_MODELVIEW;
+                Port( CMD_MTX_PUSH ) = 0;
+                Port( CMD_MTX_IDENT ) = 0;
+                while ( GFX_STATUS & ( 1 << 27 ) )
+                    ;
+                for ( int i = 0; i < 16; ++i )
+                    saved.m[i] = MATRIX_READ_CLIP[i];
+                Port( CMD_MTX_POP ) = 1;
+                Port( CMD_MTX_MODE ) = GL_PROJECTION;
+            }
+            return;
+        }
         Cmd0( CMD_MTX_PUSH );
-        if ( projection_ && !recording_ && s_projScaleDepth < 8 )
-            s_projScaleStack[s_projScaleDepth++] = s_worldScale;
     }
     virtual void PopMatrix()
     {
         End();
+        if ( projection_ && !recording_ )
+        {
+            if ( s_projDepth > 0 )
+            {
+                ndsSavedProjection const & saved = s_projStack[--s_projDepth];
+                vu32 & port = Port( CMD_MTX_LOAD4 );
+                for ( int i = 0; i < 16; ++i )
+                    port = u32( saved.m[i] );
+                SetWorldScaleRaw( saved.worldScale );
+            }
+            return;
+        }
         Cmd1( CMD_MTX_POP, 1 );
-        if ( projection_ && !recording_ && s_projScaleDepth > 0 )
-            SetWorldScaleRaw( s_projScaleStack[--s_projScaleDepth] );
     }
     virtual void IdentityMatrix()
     {
