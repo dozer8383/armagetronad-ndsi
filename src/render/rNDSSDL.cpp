@@ -229,7 +229,23 @@ SDL_Scancode SDL_GetScancodeFromKey( SDL_Keycode key )
 char const * SDL_GetKeyName( SDL_Keycode key )
 {
     if ( key & SDLK_SCANCODE_MASK )
-        return SDL_GetScancodeName( SDL_Scancode( key & ~SDLK_SCANCODE_MASK ) );
+    {
+        // names shown in menus and hints: the DS buttons as printed on the
+        // console. (Bindings are saved under the scancode names, which stay
+        // unique: SCANCODE_DS_A vs the keyboard's SCANCODE_A.)
+        SDL_Scancode sc = SDL_Scancode( key & ~SDLK_SCANCODE_MASK );
+        static char const * const buttons[] = { "A", "B", "X", "Y", "L", "R", "Start", "Select" };
+        if ( sc >= SDL_SCANCODE_DS_A && sc <= SDL_SCANCODE_DS_SELECT )
+            return buttons[sc - SDL_SCANCODE_DS_A];
+        switch ( sc )
+        {
+        case SDL_SCANCODE_UP:    return "D-pad Up";
+        case SDL_SCANCODE_DOWN:  return "D-pad Down";
+        case SDL_SCANCODE_LEFT:  return "D-pad Left";
+        case SDL_SCANCODE_RIGHT: return "D-pad Right";
+        default:                 return SDL_GetScancodeName( sc );
+        }
+    }
 
     switch ( key )
     {

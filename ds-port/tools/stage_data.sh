@@ -23,6 +23,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT/data" "$OUT/config"
 cp -r "$SHARE/models" "$SHARE/resource" "$SHARE/language" "$OUT/data/"
 cp -r "$ETC/." "$OUT/config/"
+# DS button bindings (ds-port/config overrides the desktop files)
+cp -r "$ROOT/ds-port/config/." "$OUT/config/"
 
 # textures: DS formats; the configuration file stays as it is
 mkdir -p "$OUT/data/textures"
