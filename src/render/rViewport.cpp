@@ -95,6 +95,7 @@ void rViewport::Perspective(REAL fov,REAL nnear,REAL ffar,REAL xshift){
         nnear = .1;
     if ( ffar > 4000 )
         ffar = 4000;
+    sr_ndsBeginPerspective();
 #endif
     xshift *= nnear;
     glFrustum(-nnear * xmul + xshift, nnear * xmul + xshift, -nnear * ymul, nnear * ymul, nnear, ffar);

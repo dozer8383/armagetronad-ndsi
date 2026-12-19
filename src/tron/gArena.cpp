@@ -37,6 +37,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gParser.h"
 #include "tRandom.h"
 #include "eRectangle.h"
+#include "eAdvWall.h"
+#include <math.h>
+#if defined(__NDS__) && !defined(DEDICATED)
+#include "rNDSRender.h"
+#endif
 #include "gCycle.h"
 
 static float sizeMultiplier = .5f;
@@ -141,6 +146,25 @@ void gArena::PrepareGrid(eGrid *grid, gParser *aParser)
 
     // update arena bounds
     eWallRim::UpdateBounds();
+
+#if defined(__NDS__) && !defined(DEDICATED)
+    {
+        // DS vertices reach +-8 units times the world scale: pick the
+        // smallest power of two that covers the arena with some room around
+        // it (camera, explosions); precision is scale/4096 units
+        tRectangle const & b = eWallRim::GetBounds();
+        REAL extent = 0;
+        extent = fmax( extent, fabs( b.GetLow().x ) );
+        extent = fmax( extent, fabs( b.GetLow().y ) );
+        extent = fmax( extent, fabs( b.GetHigh().x ) );
+        extent = fmax( extent, fabs( b.GetHigh().y ) );
+        extent = extent * 1.25 + 50;
+        REAL scale = 1;
+        while ( scale * 8 < extent && scale < 4096 )
+            scale *= 2;
+        sr_ndsSetArenaScale( scale );
+    }
+#endif
 }
 
 // find the closest gSpawnPoint to a location 

@@ -40,6 +40,17 @@ float sr_ndsGetWorldScale();
 // call right after the projection matrix has been set up (in projection mode)
 void sr_ndsApplyWorldScaleToProjection();
 
+// The scale used for 3D passes, chosen from the arena size. The world scale
+// follows the projection: loading identity into it switches to 1 (2D),
+// sr_ndsBeginPerspective() (rViewport::Perspective) to the arena scale, and
+// projection push/pop restores it.
+void sr_ndsSetArenaScale( float scale );
+void sr_ndsBeginPerspective();
+
+// false if a display list was recorded with a different world scale (then
+// it has to be recorded again)
+bool sr_ndsListUsable( unsigned int id );
+
 // Texture state goes through the command sink, so binds are recorded into
 // display lists like geometry. texParam/palParam are the TEXIMAGE_PARAM and
 // PLTT_BASE words (see rNDSTexture). DS texture coordinates are in texels,

@@ -69,6 +69,19 @@ enum Prim { P_NONE, P_LINES, P_TRIS, P_QUADS, P_LINE_STRIP, P_LINE_LOOP,
 
 float s_worldScale   = 1.0f;
 float s_vertexFactor = 4096.0f;   // (1 << 12) / s_worldScale
+float s_arenaScale   = 1.0f;      // scale for 3D passes (sr_ndsSetArenaScale)
+
+// the world scale belongs to the projection: 3D (rViewport::Perspective)
+// uses the arena scale, anything else (2D overlays, menus) 1. Projection
+// push/pop saves and restores it with the matrix.
+float s_projScaleStack[8];
+int   s_projScaleDepth = 0;
+
+void SetWorldScaleRaw( float scale )
+{
+    s_worldScale = scale;
+    s_vertexFactor = 4096.0f / scale;
+}
 
 // texture state: what is bound and whether texturing is on
 int   s_texW = 0, s_texH = 0;
@@ -259,9 +272,28 @@ public:
     virtual void ModelMatrix() { MatrixMode( GL_MODELVIEW ); }
     virtual void TexMatrix()   { MatrixMode( GL_TEXTURE ); }
 
-    virtual void PushMatrix()     { End(); Cmd0( CMD_MTX_PUSH ); }
-    virtual void PopMatrix()      { End(); Cmd1( CMD_MTX_POP, 1 ); }
-    virtual void IdentityMatrix() { End(); Cmd0( CMD_MTX_IDENT ); }
+    virtual void PushMatrix()
+    {
+        End();
+        Cmd0( CMD_MTX_PUSH );
+        if ( !modelview_ && !recording_ && s_projScaleDepth < 8 )
+            s_projScaleStack[s_projScaleDepth++] = s_worldScale;
+    }
+    virtual void PopMatrix()
+    {
+        End();
+        Cmd1( CMD_MTX_POP, 1 );
+        if ( !modelview_ && !recording_ && s_projScaleDepth > 0 )
+            SetWorldScaleRaw( s_projScaleStack[--s_projScaleDepth] );
+    }
+    virtual void IdentityMatrix()
+    {
+        End();
+        Cmd0( CMD_MTX_IDENT );
+        // a fresh projection is 2D until Perspective() says otherwise
+        if ( !modelview_ && !recording_ )
+            SetWorldScaleRaw( 1.0f );
+    }
 
     virtual void MultMatrix( REAL mdata[4][4] )
     {
@@ -621,8 +653,17 @@ void sr_ndsSetWorldScale( float scale )
 {
     if ( renderer )
         renderer->End();
-    s_worldScale = scale;
-    s_vertexFactor = 4096.0f / scale;
+    SetWorldScaleRaw( scale );
+}
+
+void sr_ndsSetArenaScale( float scale )
+{
+    s_arenaScale = scale;
+}
+
+void sr_ndsBeginPerspective()
+{
+    sr_ndsSetWorldScale( s_arenaScale );
 }
 
 float sr_ndsGetWorldScale()
@@ -698,6 +739,13 @@ void sr_ndsCallList( GLuint id )
     ndsList * list = GetList( id );
     if ( list && s_nds && !list->words.empty() )
         s_nds->Replay( *list );
+}
+
+bool sr_ndsListUsable( GLuint id )
+{
+    // geometry was converted with the world scale active while recording
+    ndsList * list = GetList( id );
+    return !list || list->worldScale == s_worldScale;
 }
 
 unsigned int sr_ndsListWords( GLuint id )

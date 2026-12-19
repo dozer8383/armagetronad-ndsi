@@ -245,7 +245,13 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0){
 static REAL z=0;
 
 // floor grid: lines every side units, 2*EXT+1 each way around (x,y), fading out
+#ifdef __NDS__
+// the DS has no textured infinite floor: draw the grid further out (it's a
+// display list, 2*(2*ext+1) line polygons)
+static const int se_floorGridExtension = 30;
+#else
 static const int se_floorGridExtension = 10;
+#endif
 #ifdef __NDS__
 // DS: the grid lines get the floor colour scaled by this (and faded by
 // distance in the colour, not alpha: opaque lines on the black sky look the

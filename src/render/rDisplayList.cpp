@@ -147,6 +147,12 @@ bool rDisplayList::OnCall()
         return false;
     }
 
+#ifdef __NDS__
+    // recorded with another world scale (3D vs 2D pass, other arena)
+    if ( list_ && !sr_ndsListUsable( list_ ) )
+        Clear( 0 );
+#endif
+
     if ( list_ )
     {
 #ifdef LIST_STATS
