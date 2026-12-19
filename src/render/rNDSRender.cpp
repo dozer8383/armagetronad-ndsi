@@ -599,7 +599,11 @@ private:
         // depth test off (2D overlays): the hardware still tests "less", so
         // equal-z quads drawn later would be rejected. Move every polygon one
         // v16 step nearer than the previous one (painter's order, like GL2D).
-        int zBias = depthTest_ ? 0 : ++s_depthLayer;
+        // Only in 2D passes (world scale 1): in 3D, z is a world axis, and a
+        // 2D overlay drawn mid-scene (names over cycles) that leaves the depth
+        // test off would sink the following geometry (cycle walls) further
+        // with every polygon.
+        int zBias = ( depthTest_ || s_worldScale != 1.0f ) ? 0 : ++s_depthLayer;
 
         bool tex = TexturingActive();
         Out( a, tex, zBias );

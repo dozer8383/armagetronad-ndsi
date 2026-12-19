@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_port.h"
 
 void sr_ndsNewFrame(); // rNDSRender.cpp
+int sr_ndsPolygonCount();
 
 // status row; the game ROM has the real one (ds-port/src/nds_main.cpp)
 extern "C" __attribute__(( weak )) void nds_Status( char const * ) {}
@@ -694,6 +695,8 @@ int SDL_GL_SetSwapInterval( int interval ) { return interval == 1 ? 0 : -1; }
 void SDL_GL_SwapWindow( SDL_Window * )
 {
     // polygons/vertices of the frame just submitted (counted before the swap)
+    // submitted by the renderer vs kept by the hardware (after clipping)
+    int sent = sr_ndsPolygonCount();
     int polys = GFX_POLYGON_RAM_USAGE, verts = GFX_VERTEX_RAM_USAGE;
 
     // the geometry engine swaps at the next vblank; translucent polygons are
@@ -723,7 +726,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
     if ( now - last >= 1000 )
     {
         char line[40];
-        snprintf( line, sizeof( line ), "fps %d late %d w %d p %d v %d", frames, late, waits, polys, verts );
+        snprintf( line, sizeof( line ), "fps %d s %d p %d v %d", frames, sent, polys, verts );
         nds_Status( line );
         frames = 0;
         late = 0;
