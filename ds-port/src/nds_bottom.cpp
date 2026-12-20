@@ -10,6 +10,8 @@
 #include <nds.h>
 #include <string.h>
 
+unsigned long long NDS_GetMicroseconds( void ); // src/render/rNDSSDL.cpp
+
 namespace
 {
 
@@ -18,6 +20,7 @@ const int SW = 256, SH = 192;
 uint8_t s_fb[SH][SW] __attribute__(( aligned( 4 ) ));
 bool    s_dirty[SH];
 bool    s_ready = false;
+unsigned long long s_lastFrameUs = 0; // last nds_BottomFrame call
 u16 *   s_vram = 0;
 
 // log: the lower part of the screen
@@ -252,9 +255,17 @@ void nds_LogWrite( char const * text, size_t len )
         return;
     for ( size_t i = 0; i < len; ++i )
         LogChar( text[i] );
-    // log output is rare: show it right away (also during startup and in
-    // the crash report, when nothing else flushes)
+    // While the game swaps frames, the swap flushes (once per frame; the log
+    // is redrawn as a whole, and printf hands text over in pieces). Without
+    // frames (startup, loading, the crash report) show it right away.
+    if ( NDS_GetMicroseconds() - s_lastFrameUs > 200000 )
+        nds_BottomFlush();
+}
+
+void nds_BottomFrame( void )
+{
     nds_BottomFlush();
+    s_lastFrameUs = NDS_GetMicroseconds();
 }
 
 } // extern "C"

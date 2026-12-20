@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
+#include "rNDSProfile.h"
 #include "eSensor.h"
 #include "eWall.h"
 #include "eDebugLine.h"
@@ -93,6 +94,7 @@ eGameObject::ePassEdgeResult eSensor::PassEdge(const eWall *w,REAL time,REAL a,i
 //}
 
 void eSensor::detect(REAL range){
+    NDS_PROFILE( NDS_PROF_SENSOR );
     //  eCoord start = pos;
     //  pos=pos+dir*.01;
     before_hit=pos+dir*(range-.001);

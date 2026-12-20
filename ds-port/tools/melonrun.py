@@ -68,7 +68,9 @@ def script(steps):
 
     def flush():
         if keys:
-            lines.append(f'python3 {shlex.quote(os.path.join(HERE, "xinput.py"))} {shlex.quote(";".join(keys))}')
+            # (pointer onto the window first: focus follows the pointer)
+            lines.append(f'python3 {shlex.quote(os.path.join(HERE, "xinput.py"))} '
+                         f'{shlex.quote(";".join(["move:128,200"] + keys))}')
             keys.clear()
 
     for s in expand(steps):

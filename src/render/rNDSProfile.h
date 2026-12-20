@@ -14,6 +14,15 @@ enum ndsProfBucket
     NDS_PROF_SIM,      // game simulation (timesteps)
     NDS_PROF_DRAW,     // building and submitting the 3D scene
     NDS_PROF_WAIT,     // swap: waiting for the vblank / geometry engine
+    // parts of the simulation (shown together as "s" on the status row)
+    NDS_PROF_SIM_WALLS,   // gNetPlayerWall::s_CopyIntoGrid
+    NDS_PROF_SIM_CYCLES,  // gCycle::Timestep
+    NDS_PROF_SIM_AI,      // gAIPlayer::Timestep
+    NDS_PROF_SIM_CAMERA,  // eCamera::s_Timestep
+    NDS_PROF_SENSOR,      // eSensor::detect (ray casts: rubber, AI, camera)
+    NDS_PROF_MOVE,        // eGameObject::Move (walking the grid, wall collisions)
+    NDS_PROF_FINDFACE,    // eGameObject::FindCurrentFace
+    NDS_PROF_PASSEDGE,    // PassEdge callbacks from Move
     NDS_PROF_COUNT
 };
 

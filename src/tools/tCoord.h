@@ -39,31 +39,43 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 namespace Tools { class Direction; class Position; }
 
+// DS: the game is built with -Os, which keeps these tiny operators as
+// out-of-line calls (around every soft-float operation); force them inline
+#ifdef __NDS__
+#define TCOORD_INLINE __attribute__(( always_inline )) inline
+#else
+#define TCOORD_INLINE
+#endif
+
 //! Stores any kind of x and y coordinates
 class tCoord{
 public:
     REAL x,y; //!< the stored coordinates
-    explicit tCoord(REAL X=0,REAL Y=0):x(X),y(Y){} //!< Default constructor
+    TCOORD_INLINE explicit tCoord(REAL X=0,REAL Y=0):x(X),y(Y){} //!< Default constructor
     tCoord(tCoord const &) = default;
 
     // Calculations:
     inline bool operator==(const tCoord &a) const; //!< Are the two coordinates close enough to each other to be considered equeal?
     bool operator!=(const tCoord &a) const{return !operator==(a);} //!< Are the two coordinates far apart from each other to be considered different?
-    tCoord operator-(const tCoord &a) const{return tCoord(x-a.x,y-a.y);} //!< substracts two coordinates
-    tCoord operator-() const{return tCoord(-x,-y);} //!< mirrors a coordinate around the x and y axis
-    tCoord operator+(const tCoord &a) const{return tCoord(x+a.x,y+a.y);} //!< adds two coordinates
-    const tCoord& operator+=(tCoord const &other)    { x+=other.x; y+=other.y; return *this;} //!< adds two coordinates
-    const tCoord& operator-=(tCoord const &other)    { x-=other.x; y-=other.y; return *this;} //!< substracts two coordinates
-    tCoord operator*(REAL a) const      {return tCoord(x*a,y*a);} //!< stretches a coordinate by a factor from the center
+    TCOORD_INLINE tCoord operator-(const tCoord &a) const{return tCoord(x-a.x,y-a.y);} //!< substracts two coordinates
+    TCOORD_INLINE tCoord operator-() const{return tCoord(-x,-y);} //!< mirrors a coordinate around the x and y axis
+    TCOORD_INLINE tCoord operator+(const tCoord &a) const{return tCoord(x+a.x,y+a.y);} //!< adds two coordinates
+    TCOORD_INLINE const tCoord& operator+=(tCoord const &other)    { x+=other.x; y+=other.y; return *this;} //!< adds two coordinates
+    TCOORD_INLINE const tCoord& operator-=(tCoord const &other)    { x-=other.x; y-=other.y; return *this;} //!< substracts two coordinates
+    TCOORD_INLINE tCoord operator*(REAL a) const      {return tCoord(x*a,y*a);} //!< stretches a coordinate by a factor from the center
     tCoord& operator=(tCoord const &) = default;
-    const tCoord& operator*=(REAL a)    { x*=a; y*=a; return *this;} //!< stretches a coordinate by a factor from the center
+    TCOORD_INLINE const tCoord& operator*=(REAL a)    { x*=a; y*=a; return *this;} //!< stretches a coordinate by a factor from the center
     const tCoord& operator*=(tCoord const &other)    { x*=other.x; y*=other.y; return *this;} //!< stretches a coordinate by a factor from the center
-    REAL NormSquared()          const   {return x*x+y*y;} //!< returns the square of the distance to the origin
-    REAL Norm()                 const   {return sqrt(NormSquared());} //!< returns the distance to the orign
+    TCOORD_INLINE REAL NormSquared() const {return x*x+y*y;} //!< returns the square of the distance to the origin
+#ifdef __NDS__
+    TCOORD_INLINE REAL Norm() const {return sqrtf(NormSquared());} // (float, not double)
+#else
+    REAL Norm()                 const   {return sqrt(NormSquared());}
+#endif //!< returns the distance to the orign
     void Normalize()                    { *this *= 1/Norm(); } //!< normalizes the coordinate by setting the distance to the orign to 1 and keeping the ratio of the x and y coordinates
 
     //! scalar product
-    static REAL F(const tCoord &a,const tCoord &b){
+    TCOORD_INLINE static REAL F(const tCoord &a,const tCoord &b){
         return(a.x*b.x+a.y*b.y);
     }
 
@@ -118,11 +130,11 @@ public:
     //! returns a positive number if (a,*this) form a right-handed
     //! coordinate system, a negative number, if ...
     //! and 0, if a and *this are parallel.
-REAL   operator*(const tCoord &a) const{return -x*a.y+y*a.x;}
+    TCOORD_INLINE REAL operator*(const tCoord &a) const{return -x*a.y+y*a.x;}
 
 
     //! complex multiplication: turns this by angle given in a
-    tCoord Turn(const tCoord &a) const{return tCoord(x*a.x-y*a.y,y*a.x+x*a.y);}
+    TCOORD_INLINE tCoord Turn(const tCoord &a) const{return tCoord(x*a.x-y*a.y,y*a.x+x*a.y);}
     //! complex multiplication: turns this by angle given in x and y
     tCoord Turn(REAL x,REAL y) const{return Turn(tCoord(x,y));}
     //! complex conjugation

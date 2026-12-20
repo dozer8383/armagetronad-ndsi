@@ -286,8 +286,11 @@ uint64_t NDS_GetMicroseconds( void );
 void GetTime( tTime & time )
 {
     uint64_t us = NDS_GetMicroseconds();
-    time.seconds      = static_cast< int >( us / 1000000 );
-    time.microseconds = static_cast< int >( us % 1000000 );
+    // 1000000 = 2^6 * 15625: a 32 bit division by a constant (a multiply)
+    // instead of a 64 bit library division; fine for 76 hours of uptime
+    uint32_t seconds = uint32_t( us >> 6 ) / 15625;
+    time.seconds      = static_cast< int >( seconds );
+    time.microseconds = static_cast< int >( us - uint64_t( seconds ) * 1000000 );
     st_timerIsStrictlyMonotonic = true;
 }
 

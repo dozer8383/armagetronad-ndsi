@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
+#include "rNDSProfile.h"
 #include "rGL.h"
 #include "eGameObject.h"
 #include "uInputQueue.h"
@@ -180,6 +181,7 @@ typedef std::multimap< REAL, eTempEdgePassing > eTempEdgeMap;
 // moves
 void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool useTempWalls )
 {
+    NDS_PROFILE( NDS_PROF_MOVE );
     diedWhileMoving_ = false;
 
 #ifdef DEBUG
@@ -220,12 +222,27 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
     eHalfEdge  &e=*te.Edge(0);
 
     // check all the currently drawn eWalls:
+
     if ( useTempWalls )
     {
+        // bounding box of the movement, with a margin for rounding: walls
+        // outside of it can't be crossed, and the full intersection test
+        // (divisions, an allocation) is skipped for them
+        static const REAL boxMargin = .01;
+        REAL const minX = std::min( start.x, stop.x ) - boxMargin, maxX = std::max( start.x, stop.x ) + boxMargin;
+        REAL const minY = std::min( start.y, stop.y ) - boxMargin, maxY = std::max( start.y, stop.y ) + boxMargin;
+
         for(int i=grid->wallsNotYetInserted.Len()-1;i>=0;i--){
             const eHalfEdge *other_e=grid->wallsNotYetInserted[i]->Edge();
             if (//!sg_netPlayerWalls(i)->Preliminary() &&
                 other_e->Point() && other_e->Other() && other_e->Other()->Point()){
+                eCoord const & a = *other_e->Point();
+                eCoord const & b = *other_e->Other()->Point();
+                if ( ( a.x < minX && b.x < minX ) || ( a.x > maxX && b.x > maxX ) ||
+                     ( a.y < minY && b.y < minY ) || ( a.y > maxY && b.y > maxY ) )
+                {
+                    continue;
+                }
                 tJUST_CONTROLLED_PTR< ePoint > new_cross_p=e.IntersectWith(other_e);
                 if (new_cross_p){
                     REAL e_ratio =e.Ratio(*new_cross_p);
@@ -398,7 +415,7 @@ rerun:
                 while ( currentTempCollision != tempCollisions.end() && (*currentTempCollision).first < bestERatio )
                 {
                     eTempEdgePassing const & passing = (*currentTempCollision).second;
-                    auto res = PassEdge( passing.wall, TIME( (*currentTempCollision).first ), passing.ratio, 0 );
+                    auto res = [&]{ NDS_PROFILE( NDS_PROF_PASSEDGE ); return PassEdge( passing.wall, TIME( (*currentTempCollision).first ), passing.ratio, 0 ); }();
                     if(res != eContinue)
                     {
                         pos = passing.wall->Point(passing.ratio);
@@ -416,7 +433,7 @@ rerun:
                 eWall*     w     = best->GetWall();
                 if (w)
                 {
-                    auto res = PassEdge(w,time,bestRRatio,0);
+                    auto res = [&]{ NDS_PROFILE( NDS_PROF_PASSEDGE ); return PassEdge(w,time,bestRRatio,0); }();
                     if(res != eContinue)
                     {
                         return;
@@ -435,7 +452,7 @@ rerun:
 
                     if (w)
                     {
-                        auto res = PassEdge(w,time,bestRRatio,0);
+                        auto res = [&]{ NDS_PROFILE( NDS_PROF_PASSEDGE ); return PassEdge(w,time,bestRRatio,0); }();
                         if(res != eContinue)
                         {
                             return;
@@ -464,7 +481,7 @@ rerun:
         while ( currentTempCollision != tempCollisions.end() )
         {
             eTempEdgePassing const & passing = (*currentTempCollision).second;
-            auto res = PassEdge( passing.wall, TIME( (*currentTempCollision).first ), passing.ratio, 0 );
+            auto res = [&]{ NDS_PROFILE( NDS_PROF_PASSEDGE ); return PassEdge( passing.wall, TIME( (*currentTempCollision).first ), passing.ratio, 0 ); }();
             if(res != eContinue)
             {
                 pos = passing.wall->Point(passing.ratio);
@@ -510,6 +527,7 @@ class eFaceFindFilter: public tConsoleFilter
 };
 
 void eGameObject::FindCurrentFace(){
+    NDS_PROFILE( NDS_PROF_FINDFACE );
     // find a replacement for a removed face
     if ( currentFace && !currentFace->IsInGrid() )
     {

@@ -65,6 +65,15 @@ LDFLAGS		:= -L$(DEPS)/protobuf-arm9
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
+# Simulation hot spots (grid walking, collisions, AI): soft-float heavy, so
+# they get -O2 and ARM code instead of -Os Thumb (later flags win).
+HOT_SOURCES	:= engine/eGameObject.cpp engine/eGrid.cpp engine/eSensor.cpp \
+		   engine/eWall.cpp tron/gCycleMovement.cpp tron/gCycle.cpp \
+		   tron/gAIBase.cpp tron/gWall.cpp tron/gSensor.cpp
+HOT_OBJS	:= $(addprefix $(BUILDDIR)/,$(addsuffix .o,$(addprefix $(ROOT)/src/,$(HOT_SOURCES))))
+$(HOT_OBJS): CXXFLAGS += -O2 -marm
+$(HOT_OBJS): Makefile
+
 # stage the data if missing; rebuild the ROM when staged files change
 $(NITROFSDIR):
 	$(DSPORT)/tools/stage_data.sh

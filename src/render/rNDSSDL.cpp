@@ -132,15 +132,21 @@ Uint64 NDS_GetTimerTicks( void )
     return ( Uint64( high ) << 16 ) | low;
 }
 
+// 1024 / BUS_CLOCK s per tick. The conversions multiply by fixed-point
+// factors (computed at compile time) instead of dividing: a 64 bit division
+// is a slow library call on the ARM9, and these run many times per frame.
+// Exact to ~2e-8; the products overflow after 194 days of uptime.
+static const Uint64 sr_usPerTick20 = ( Uint64( 1024 * 1000000ULL ) << 20 ) / BUS_CLOCK;
+static const Uint64 sr_msPerTick32 = ( Uint64( 1024 * 1000ULL ) << 32 ) / BUS_CLOCK;
+
 Uint64 NDS_GetMicroseconds( void )
 {
-    // 1024 / BUS_CLOCK s per tick
-    return NDS_GetTimerTicks() * 1024 * 1000000 / BUS_CLOCK;
+    return ( NDS_GetTimerTicks() * sr_usPerTick20 ) >> 20;
 }
 
 Uint32 SDL_GetTicks( void )
 {
-    return Uint32( NDS_GetTimerTicks() * 1024 * 1000 / BUS_CLOCK );
+    return Uint32( ( NDS_GetTimerTicks() * sr_msPerTick32 ) >> 32 );
 }
 
 void SDL_Delay( Uint32 ms )
@@ -717,7 +723,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
     // bottom screen changes of the last frame (HUD, status row)
     nds_HudEndFrame();
     nds_NetPoll();
-    nds_BottomFlush();
+    nds_BottomFrame();
 
     NDS_PROFILE( NDS_PROF_WAIT );
 
@@ -760,10 +766,16 @@ void SDL_GL_SwapWindow( SDL_Window * )
         unsigned period = frameNow - lastFrameStart, other = period;
         for ( int i = 0; i < NDS_PROF_COUNT; ++i )
             other -= nds_prof.total[i];
+        // (the sim parts are inside NDS_PROF_SIM scopes, but stored apart)
         int perFrame = frames * 1000;
+        unsigned * pt = nds_prof.total;
+        unsigned simParts = pt[NDS_PROF_SIM_WALLS] + pt[NDS_PROF_SIM_CYCLES] + pt[NDS_PROF_SIM_AI] + pt[NDS_PROF_SIM_CAMERA]
+                          + pt[NDS_PROF_SENSOR] + pt[NDS_PROF_MOVE] + pt[NDS_PROF_FINDFACE] + pt[NDS_PROF_PASSEDGE];
+        // (per-part simulation times are in pt[NDS_PROF_SIM_*], pt[NDS_PROF_MOVE] etc.;
+        // printf them here when needed)
         char line[64];
         snprintf( line, sizeof( line ), "%d fps %d p|n%u s%u d%u w%u o%u %s", frames, sent,
-                  nds_prof.total[NDS_PROF_NET] / perFrame, nds_prof.total[NDS_PROF_SIM] / perFrame,
+                  nds_prof.total[NDS_PROF_NET] / perFrame, ( nds_prof.total[NDS_PROF_SIM] + simParts ) / perFrame,
                   nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
                   other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
         memset( nds_prof.total, 0, sizeof( nds_prof.total ) );

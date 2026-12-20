@@ -2318,6 +2318,9 @@ void gCycle::MyInitAfterCreation(){
     rotationFrontWheel=rotationRearWheel=eCoord(1,0);
 
     skew=skewDot=0;
+#ifdef __NDS__
+    ndsCloseToCameraTime_ = -1E10;
+#endif
 
     {
         dir=dirDrive;
@@ -2675,6 +2678,7 @@ REAL gCycle::CalculatePredictPosition( gPredictPositionData & data )
 }
 
 bool gCycle::Timestep(REAL currentTime){
+    NDS_PROFILE( NDS_PROF_SIM_CYCLES );
     // clear out dangerous info when we're done
     gMaxSpaceAheadHitInfoClearer hitInfoClearer( maxSpaceHit_ );
 
@@ -3108,7 +3112,14 @@ bool gCycle::TimestepCore(REAL currentTime, bool calculateAcceleration ){
     sg_ArchiveCoord( pos, 7 );
     sg_ArchiveReal( verletSpeed_, 7 );
 
-    if (Alive()){
+#ifdef __NDS__
+    // the skew animation and its sparks cost two grid ray casts per cycle and
+    // step; only animate cycles that were drawn close to the camera recently
+    bool const animateSkew = tSysTimeFloat() - ndsCloseToCameraTime_ < .2;
+#else
+    bool const animateSkew = true;
+#endif
+    if (Alive() && animateSkew){
 #ifndef DEDICATED
         // animate skew
         gSensor fl(this,pos,dirDrive.Turn(1,1));
@@ -4336,9 +4347,15 @@ void gCycle::Render(const eCamera *cam){
     if ( cam && Alive() )
     {
         eCoord toCycle = pos - cam->CameraPos();
-        if ( toCycle * cam->CameraDir() < -( 4 + fabs( cam->CameraZ() ) ) * sqrt( cam->CameraDir().NormSquared() ) )
+        // (eCoord::F is the dot product; operator* would be the cross product)
+        if ( eCoord::F( toCycle, cam->CameraDir() ) < -( 4 + fabs( cam->CameraZ() ) ) * sqrt( cam->CameraDir().NormSquared() ) )
         {
             return;
+        }
+        // close enough for the skew animation to be seen (TimestepCore)
+        if ( toCycle.NormSquared() < 60 * 60 )
+        {
+            ndsCloseToCameraTime_ = tSysTimeFloat();
         }
     }
 #endif

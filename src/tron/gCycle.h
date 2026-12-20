@@ -180,6 +180,9 @@ public:
     eCoord            lastGoodPosition_;    // the location of the last known good position
 
     REAL skew,skewDot;						// leaning to the side
+#ifdef __NDS__
+    double ndsCloseToCameraTime_;           // last system time it was rendered close to the camera
+#endif
 
     bool 				mp; 				// use moviepack or not?
 

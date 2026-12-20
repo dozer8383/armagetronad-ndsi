@@ -1365,7 +1365,10 @@ static tSettingItem<REAL> sg_dedicatedFPSMinstepConf( "DEDICATED_FPS_IDLE_FACTOR
 #endif
 
 void s_Timestep(eGrid *grid, REAL time,bool cam){
-    gNetPlayerWall::s_CopyIntoGrid();
+    {
+        NDS_PROFILE( NDS_PROF_SIM_WALLS );
+        gNetPlayerWall::s_CopyIntoGrid();
+    }
     REAL minstep = 0;
 #ifdef DEDICATED
     minstep = 0.9/sg_dedicatedFPS;
@@ -1377,7 +1380,10 @@ void s_Timestep(eGrid *grid, REAL time,bool cam){
     eGameObject::s_Timestep(grid, time, minstep );
 
     if (cam)
+    {
+        NDS_PROFILE( NDS_PROF_SIM_CAMERA );
         eCamera::s_Timestep(grid, time);
+    }
 
     if (sn_GetNetState()!=nCLIENT)
     {
@@ -1386,7 +1392,10 @@ void s_Timestep(eGrid *grid, REAL time,bool cam){
         {
             gAIPlayer *ai = dynamic_cast<gAIPlayer*>(se_PlayerNetIDs(i));
             if (ai && think)
+            {
+                NDS_PROFILE( NDS_PROF_SIM_AI );
                 ai->Timestep(time);
+            }
         }
     }
 

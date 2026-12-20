@@ -44,6 +44,8 @@ int  nds_BottomText( int x, int y, uint8_t color, char const * utf8 ); /* return
 int  nds_BottomTextWidth( char const * utf8 );
 void nds_BottomSetColor( uint8_t index, uint16_t rgb15 );
 void nds_BottomFlush( void );
+/* Once per frame (the swap): flushes, and lets log output wait for it. */
+void nds_BottomFrame( void );
 
 /* Appends to the log (stdout/stderr end up here). */
 void nds_LogWrite( char const * text, size_t len );

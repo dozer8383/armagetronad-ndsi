@@ -8,8 +8,8 @@ SRC = ROOT + '/src/'
 
 
 def edit(path, reps):
-    """replace each (old, new) exactly once in src/<path>"""
-    p = SRC + path
+    """replace each (old, new) exactly once in src/<path> (or an absolute path)"""
+    p = path if path.startswith('/') else SRC + path
     s = open(p).read()
     for a, b in reps:
         n = s.count(a)
