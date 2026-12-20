@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
+#include "rNDSProfile.h"
 #include "eEventNotification.h"
 #include "gCycle.h"
 #include "nConfig.h"
@@ -2251,6 +2252,7 @@ public:
 private:
     virtual void Render( eCamera const * camera )
     {
+        NDS_POLYS( NDS_POLY_TRAILS );
         cycle_->displayList_.RenderAll( camera, cycle_ );
     }
 
@@ -4325,6 +4327,21 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
 }
 
 void gCycle::Render(const eCamera *cam){
+    NDS_POLYS( NDS_POLY_CYCLES );
+#ifdef __NDS__
+    // the hardware clips cycles behind the camera, but the geometry engine
+    // still transforms all their vertices: skip them. Cameras high up look
+    // down and can see a bit behind their position, so the margin grows
+    // with the camera height.
+    if ( cam && Alive() )
+    {
+        eCoord toCycle = pos - cam->CameraPos();
+        if ( toCycle * cam->CameraDir() < -( 4 + fabs( cam->CameraZ() ) ) * sqrt( cam->CameraDir().NormSquared() ) )
+        {
+            return;
+        }
+    }
+#endif
     /*
     // for use when there's rendering problems on one specific occasion
     static int counter = 0;
@@ -4837,6 +4854,7 @@ static tSettingItem< bool > sg_displayColoredNameOverCyclesCfg( "DISPLAY_COLORED
 
 
 void gCycle::RenderName( const eCamera* cam ) {
+    NDS_POLYS( NDS_POLY_NAMES );
     if ( !this->Player() )
         return;
 

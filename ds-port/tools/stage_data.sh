@@ -22,6 +22,8 @@ ETC=$(find "$STAGE" -type d -path '*/etc/armagetronad' | head -1)
 rm -rf "$OUT"
 mkdir -p "$OUT/data" "$OUT/config"
 cp -r "$SHARE/models" "$SHARE/resource" "$SHARE/language" "$OUT/data/"
+# 6-segment wheels: 112 instead of 180 triangles per cycle
+python3 "$ROOT/ds-port/tools/lowpoly_wheels.py" "$SHARE/models" "$OUT/data/models" 6 > /dev/null
 cp -r "$ETC/." "$OUT/config/"
 # DS button bindings (ds-port/config overrides the desktop files)
 cp -r "$ROOT/ds-port/config/." "$OUT/config/"

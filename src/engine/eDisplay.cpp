@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 //void se_FetchAndStoreSDLInput();
 
+#include "rNDSProfile.h"
 #include "rSDL.h"
 
 #include "tConfiguration.h"
@@ -272,6 +273,7 @@ static void se_FloorGridColor( REAL intens )
 
 static void se_RenderFloorGrid( REAL x, REAL y, REAL side )
 {
+    NDS_POLYS( NDS_POLY_FLOOR );
     int const ext = se_floorGridExtension;
     int xn=static_cast<int>(x/side);
     int yn=static_cast<int>(y/side);

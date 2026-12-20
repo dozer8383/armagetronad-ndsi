@@ -37,6 +37,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rNDSProfile.h"
 
 ndsProfState nds_prof;
+ndsPolyState nds_polys;
 
 void sr_ndsNewFrame(); // rNDSRender.cpp
 int sr_ndsPolygonCount();
@@ -703,6 +704,8 @@ void SDL_GL_SwapWindow( SDL_Window * )
     // polygons/vertices of the frame just submitted (counted before the swap)
     // submitted by the renderer vs kept by the hardware (after clipping)
     int sent = sr_ndsPolygonCount();
+    static int sentSum = 0; // polygons sent this period
+    sentSum += sent;
     // matrix stack overflow/underflow (GXSTAT bit 15, acknowledged by writing 1)
     static int stackErrors = 0;
     if ( GFX_STATUS & ( 1 << 15 ) )
@@ -757,6 +760,9 @@ void SDL_GL_SwapWindow( SDL_Window * )
                   nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
                   other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
         memset( nds_prof.total, 0, sizeof( nds_prof.total ) );
+        // polygons per category (rNDSProfile.h); printf them here when needed
+        memset( nds_polys.total, 0, sizeof( nds_polys.total ) );
+        sentSum = 0;
         lastFrameStart = frameNow;
         nds_Status( line );
         frames = 0;

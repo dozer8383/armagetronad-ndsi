@@ -51,9 +51,48 @@ private:
 #define NDS_PROFILE_CAT( a, b ) NDS_PROFILE_CAT2( a, b )
 #define NDS_PROFILE( bucket ) ndsProfScope NDS_PROFILE_CAT( ndsProfScope_, __LINE__ )( bucket )
 
+// polygons per object category (same nesting rule)
+enum ndsPolyBucket
+{
+    NDS_POLY_FLOOR,
+    NDS_POLY_RIM,
+    NDS_POLY_CYCLES,
+    NDS_POLY_TRAILS,
+    NDS_POLY_NAMES,
+    NDS_POLY_COUNT
+};
+int sr_ndsPolygonCount(); // rNDSRender.cpp
+struct ndsPolyState
+{
+    unsigned total[NDS_POLY_COUNT];
+    int child;
+};
+extern ndsPolyState nds_polys;
+
+class ndsPolyScope
+{
+public:
+    explicit ndsPolyScope( ndsPolyBucket bucket )
+    : bucket_( bucket ), start_( sr_ndsPolygonCount() ), parentChild_( nds_polys.child )
+    {
+        nds_polys.child = 0;
+    }
+    ~ndsPolyScope()
+    {
+        int n = sr_ndsPolygonCount() - start_;
+        nds_polys.total[bucket_] += n - nds_polys.child;
+        nds_polys.child = parentChild_ + n;
+    }
+private:
+    ndsPolyBucket bucket_;
+    int start_, parentChild_;
+};
+#define NDS_POLYS( bucket ) ndsPolyScope NDS_PROFILE_CAT( ndsPolyScope_, __LINE__ )( bucket )
+
 #else
 
 #define NDS_PROFILE( bucket )
+#define NDS_POLYS( bucket )
 
 #endif
 

@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  
 */
 
+#include "rNDSProfile.h"
 #include "eWall.h"
 #include "math.h"
 #include "rTexture.h"
@@ -149,6 +150,7 @@ static rFileTexture se_RimWallWrap(rTextureGroups::TEX_WALL,"textures/rim_wall.p
 // *******************************************************************************************
 void eWallRim::RenderAll( eCamera * camera )
 {
+    NDS_POLYS( NDS_POLY_RIM );
 #ifndef DEDICATED
     // call or fill display list
     if ( se_rimDisplayList.Call() )
