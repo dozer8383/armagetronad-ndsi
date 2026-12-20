@@ -721,24 +721,31 @@ void SDL_GL_SwapWindow( SDL_Window * )
 
     NDS_PROFILE( NDS_PROF_WAIT );
 
-    // the geometry engine swaps at the next vblank; translucent polygons are
-    // drawn in submission order (GL behaviour) instead of sorted by Y
+    // Pacing. The swap command below makes the geometry engine hold every
+    // command after it until the next vblank, so the CPU doesn't wait here:
+    // it goes on with the next frame's simulation, and only blocks if it
+    // fills the geometry FIFO before the swap happened. To stay at most one
+    // frame ahead (and at most 60 fps), a swap waits for a vblank when there
+    // was none since the previous one.
+    {
+        // vblank since the last swap: a whole frame passed, or the scanline
+        // counter crossed line 192 (the vblank starts there; 263 lines)
+        static unsigned lastSwapTime = 0;
+        static int lastSwapLine = 0;
+        unsigned now = unsigned( NDS_GetMicroseconds() );
+        int line = REG_VCOUNT;
+        bool vblankSince = now - lastSwapTime >= 16716 ||
+                           ( lastSwapLine < 192 && ( line >= 192 || line < lastSwapLine ) );
+        if ( !vblankSince )
+            swiWaitForVBlank();
+        lastSwapTime = unsigned( NDS_GetMicroseconds() );
+        lastSwapLine = REG_VCOUNT;
+    }
+
+    // translucent polygons are drawn in submission order (GL behaviour)
+    // instead of sorted by Y
     glFlush( GL_TRANS_MANUALSORT );
     sr_ndsNewFrame();
-    swiWaitForVBlank();
-
-    // still busy after the vblank: the swap didn't happen this time
-    static int late = 0, waits = 0;
-    if ( GFX_STATUS & ( 1 << 27 ) )
-    {
-        ++late;
-        // wait for the swap so the counters below are about shown frames
-        while ( GFX_STATUS & ( 1 << 27 ) )
-        {
-            swiWaitForVBlank();
-            ++waits;
-        }
-    }
 
     // frame rate, geometry load and where the frame time went (ms per frame:
     // net, sim, draw, wait, other) on the status row, once a second
@@ -767,8 +774,6 @@ void SDL_GL_SwapWindow( SDL_Window * )
         nds_Status( line );
         frames = 0;
         stackErrors = 0;
-        late = 0;
-        waits = 0;
         last = now;
     }
 }
