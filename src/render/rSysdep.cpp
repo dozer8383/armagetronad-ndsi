@@ -34,6 +34,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGLEW.h"
 #endif
 
+#include "rNDSProfile.h"
 #include "rSysdep.h"
 #include "tInitExit.h"
 #include "tDirectories.h"
@@ -1501,7 +1502,10 @@ void rSysDep::SwapGL(){
     }
 
 
-    rPerFrameTask::DoPerFrameTasks();
+    {
+        NDS_POLYS( NDS_POLY_HUD );
+        rPerFrameTask::DoPerFrameTasks();
+    }
 #ifdef HAVE_LIBRUBY
     rPerFrameTaskRuby::DoPerFrameTasks();
 #endif

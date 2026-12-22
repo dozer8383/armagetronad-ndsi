@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "gExplosion.h"
+#include "rNDSProfile.h"
 #include "rModel.h"
 #include "rRender.h"
 #include "tInitExit.h"
@@ -417,6 +418,7 @@ bool sg_crashExplosionHud = true;
 
 #ifndef DEDICATED
 void gExplosion::Render(const eCamera *cam){
+    NDS_POLYS( NDS_POLY_EFFECTS );
     //std::cout << "Starting render\n";
 #ifdef USEPARTICLES
     /*if(sg_crashExplosion){

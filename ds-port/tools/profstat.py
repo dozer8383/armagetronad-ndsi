@@ -11,6 +11,7 @@ these; frames over 250 ms from the first gameplay on are counted separately.
 """
 import sys
 
+PARTS = ['floor', 'rim', 'cyclemodels', 'trails', 'names', 'effects', 'gpuwait', 'hud', 'bottom']
 SIM = ['sim', 'walls', 'cycles', 'ai', 'camera', 'sensor', 'move', 'findface', 'passedge']
 
 
@@ -51,6 +52,14 @@ def show(name, rows):
           f' | {t["polygons"] / f:5.0f} polygons  {t["n_sensor"] / f:4.0f} casts  move {t["move"] / max(1, t["n_move"]):4.0f} us')
 
 
+def show_parts(rows):
+    if not rows or 'effects' not in rows[0]:
+        return
+    f = sum(r['frames'] for r in rows)
+    print('    picture, ms (polygons): ' + '  '.join(
+        f'{p} {sum(r[p] for r in rows) / 1000 / f:.1f} ({sum(r["n_" + p] for r in rows) / f:.0f})' for p in PARTS))
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != '--all']
     if not args:
@@ -67,7 +76,10 @@ def main():
         if rows and 'heap' in rows[0]:
             heap = [r['heap'] // 1024 for r in rows]
             print(f'{name + " free heap":28} {heap[0]} K first, {heap[-1]} K last, {min(heap)} K lowest')
-        show(name + ' busiest 1/4', sorted(rows, key=lambda r: -r['ms'])[:max(1, len(rows) // 4)])
+        busiest = sorted(rows, key=lambda r: -r['ms'])[:max(1, len(rows) // 4)]
+        show_parts(rows)
+        show(name + ' busiest 1/4', busiest)
+        show_parts(busiest)
 
 
 if __name__ == '__main__':

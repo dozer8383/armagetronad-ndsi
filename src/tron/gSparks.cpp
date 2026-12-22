@@ -26,9 +26,18 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "gSparks.h"
+#include "rNDSProfile.h"
 #include "eTimer.h"
 #include "rRender.h"
 #include "tRandom.h"
+
+#ifdef __NDS__
+#include "eCamera.h"
+#include "rNDSRender.h"
+
+static inline int sg_toFixed( REAL f ){ return static_cast< int >( f * 65536.0f ); }
+static inline int sg_mulFixed( int a, int b ){ return static_cast< int >( ( static_cast< long long >( a ) * b ) >> 16 ); }
+#endif
 
 #ifdef USEPARTICLES
 #include "papi.h"
@@ -52,7 +61,12 @@ createTime(time){
     sparkenemycolor_b=ecolor_b;
 
     for (int i=SPARKS-1;i>=0;i--){
+#ifdef __NDS__
+        Vec3 xDot[SPARKS];
+        REAL heat[SPARKS];
+#else
         lastX[i]=preLastX[i]=x[i]=Vec3(pos.x,pos.y,.5);
+#endif
 
         static const REAL fak=4;
 
@@ -71,7 +85,18 @@ createTime(time){
 
         heat[i]=2+randomizer.Get();
         //      heat[i]=2+rand()/REAL(RAND_MAX);
+#ifdef __NDS__
+        Particle & p = particles[i];
+        p.x[0] = sg_toFixed( pos.x );
+        p.x[1] = sg_toFixed( pos.y );
+        p.x[2] = sg_toFixed( .5f );
+        for ( int k = 0; k < 3; ++k )
+            p.v[k] = sg_toFixed( xDot[i].x[k] );
+        p.heat = sg_toFixed( heat[i] );
+        p.sinceBreak = 0;
+#else
         lastBreak[i]=createTime;
+#endif
     }
 #else
 #ifndef DEDICATED
@@ -95,6 +120,25 @@ bool gSpark::Timestep(REAL currentTime){
     REAL ts=currentTime-lastTime;
     lastTime=currentTime;
 
+#ifdef __NDS__
+    int const step = sg_toFixed( ts );
+    for ( int i = SPARKS-1; i >= 0; --i )
+    {
+        Particle & p = particles[i];
+        for ( int k = 0; k < 3; ++k )
+            p.x[k] += sg_mulFixed( p.v[k], step );
+        p.v[2] -= 5 * step;
+        p.heat -= step;
+        p.sinceBreak += step;
+
+        if ( p.x[2] < 0 )
+        {
+            p.x[2] = -p.x[2];
+            p.v[2] /= -2;
+            p.sinceBreak = 0;
+        }
+    }
+#else
     for (int i=SPARKS-1;i>=0;i--){
         x[i]+=xDot[i]*ts;
         xDot[i].x[2]-=5*ts;
@@ -106,6 +150,7 @@ bool gSpark::Timestep(REAL currentTime){
             lastBreak[i]=currentTime;
         }
     }
+#endif
 
     if (currentTime>createTime+4)
         return true;
@@ -157,7 +202,57 @@ void gSpark::Kill(){createTime=lastTime-100000;}
 
 #ifndef DEDICATED
 void gSpark::Render(const eCamera *cam){
-#ifndef USEPARTICLES
+    NDS_POLYS( NDS_POLY_EFFECTS );
+#ifdef __NDS__
+    // skip sparks behind the camera, like gCycle::Render. They fly up to 4
+    // units away from where they started.
+    if ( cam )
+    {
+        REAL ahead = eCoord::F( pos - cam->CameraPos(), cam->CameraDir() );
+        if ( ahead < -( 8 + fabs( cam->CameraZ() ) ) * sqrt( cam->CameraDir().NormSquared() ) )
+            return;
+    }
+
+    glDisable(GL_TEXTURE_2D);
+
+    int const sinceTimestep = sg_toFixed( se_GameTime() - lastTime );
+    int const agoMax = 65536 / 5;    // .2 seconds
+    int const fade = 65536 * 3 / 2;  // 1.5: invisible at heat -1.5, solid from -.5
+
+    // all sparks of one color, then all of the other: fewer color changes
+    BeginLines();
+    for ( int odd = 1; odd >= 0; --odd )
+    {
+        int lastAlpha = -1;
+        for ( int i = odd; i < SPARKS; i += 2 )
+        {
+            Particle const & p = particles[i];
+
+            int alpha = ( ( p.heat + fade ) * 31 + 32768 ) >> 16;
+            if ( alpha > 31 ) alpha = 31;
+            if ( alpha <= 0 ) continue;
+            if ( alpha != lastAlpha )
+            {
+                lastAlpha = alpha;
+                REAL a = alpha / 31.0f;
+                if ( odd )
+                    glColor4f( sparkowncolor_r, sparkowncolor_g, sparkowncolor_b, a );
+                else
+                    glColor4f( sparkenemycolor_r, sparkenemycolor_g, sparkenemycolor_b, a );
+            }
+
+            int ago = p.sinceBreak + sinceTimestep;
+            if ( ago > agoMax ) ago = agoMax;
+            int const back = ago * 4 / 5;
+
+            int tail[3];
+            for ( int k = 0; k < 3; ++k )
+                tail[k] = p.x[k] - sg_mulFixed( p.v[k], back );
+            sr_ndsLineFixed( p.x, tail );
+        }
+    }
+    RenderEnd();
+#elif !defined( USEPARTICLES )
     glBlendFunc(GL_SRC_ALPHA,GL_ONE);
 
     //glMatrixMode(GL_MODELVIEW);

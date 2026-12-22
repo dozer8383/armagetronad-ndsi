@@ -195,8 +195,9 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
     Simulation sub-buckets: walls copy, cycles, AI, camera, sensor ray
     casts, Move, FindCurrentFace, PassEdge. They are summed into "s"; printf
     them in `SDL_GL_SwapWindow` (rNDSSDL.cpp) when needed.
-  - `NDS_POLYS(bucket)`: polygons per category (floor, rim, cycles, trails,
-    names).
+  - `NDS_POLYS(bucket)`: polygons and time per part of the picture (floor,
+    rim, cycles, trails, names, effects, HUD, bottom screen). Written to
+    profile.txt, printed by profstat.py.
 - Leave per-second printf diagnostics out of commits; they flood the
   user's log.
 
@@ -243,6 +244,17 @@ Done so far (commits in order):
 | grid walk | cheaper `eGameObject::Move` (below) | busy 11 → 17 fps, worst second 5 → 12; sim 87 → 33 ms |
 | ITCM | soft-float routines in ITCM, sqrtf on the hardware unit (below) | online 24 → 29 fps, busiest quarter 15 → 20; local 22 → 27, 12 → 17 |
 | shared textures | cycles share texels, a palette each; no heap walks at round start (below) | online round start freeze 740–780 → ~125 ms, first round ~600 → 330 |
+| sparks, fast renderer | sparks in fixed point and skipped behind the camera; renderer, font and sparks built -O2 ARM (below) | online 27.6 → 28.9 fps, busiest quarter 19 → 21, slowest second 13–14 → 17 |
+
+Sparks and the renderer in detail:
+- Sparks (`gSparks.cpp`, DS part) are kept, moved and drawn in 16.16 fixed
+  point; `sr_ndsLineFixed` takes such vertices. Per polygon 27 → 8 µs.
+  Positions agree with the float version except in 0.3–2% of the samples
+  (bounces that land on another frame).
+- `rNDSRender.cpp`, `rNDSFont.cpp` and `gSparks.cpp` are in `HOT_SOURCES`.
+  They were -Os Thumb before: nothing inlined, and no 64 bit multiplication.
+- Tried without a measurable gain: the renderer's vertex functions in ITCM
+  (5 KB). Could be different on a console, melonDS doesn't simulate cache misses.
 
 3599b87 in detail:
 - tCoord operators forced inline (`TCOORD_INLINE`), sqrtf.
@@ -280,10 +292,24 @@ Current numbers (melonDS, DEBUG build, ms per frame):
 
 | | fps | net | sim | draw | other |
 |---|---|---|---|---|---|
-| online, 11 AIs, average | 28 | 1.4 | 10 | 15 | 7 |
-| online, busiest quarter | 19 | 2 | 16 | 24 | 9 |
-| local, 10 AIs, average | 27 | 0 | 16 | 16 | 5 |
-| local, busiest quarter | 17 | 0 | 29 | 23 | 6 |
+| online, 11 AIs, average | 29 | 1.3 | 10 | 14 | 7 |
+| online, busiest quarter | 21 | 2 | 17 | 20 | 8 |
+| local, 10 AIs, average | 27 | 0 | 16 | 15 | 6 |
+| local, busiest quarter | 17 | 0 | 32 | 19 | 6 |
+
+Where the drawing time goes (online, busiest quarter, ms per frame; minimap,
+score label, meters and part of the console are in "other" above):
+
+| Part | ms | |
+|---|---|---|
+| trails | 8.4 | about 60% of it is `RenderBegin`, the fading piece right behind each cycle: ~26 per frame, 0.2 ms each, new every frame |
+| console text and hint line | 5.4 | hint line (center message) 2.1; refilling the console's list when a line comes or goes 2.3 |
+| cycle models | 3.9 | from display lists |
+| minimap | 3.3 | walls 2.1 |
+| sparks, explosions | 2.7 | |
+| score label (Me/Top) | 2.1 | laid out again every frame |
+| names | 0.9 | 1.6 on average |
+| meters on the bottom screen | 0.8 | |
 
 - The round start still takes ~125 ms online in one frame: network sync
   (`NetSyncIdle`, `sn_Sync`) 35–90, `sg_ParseMap` 26 (parses the same map
@@ -308,8 +334,13 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
-1. **Drawing** is the biggest part online: trails and names (polygons per
-   category with `NDS_POLYS`), then the renderer's float to fixed conversions.
+1. **Drawing**, one step at a time (split above; `profstat.py` prints the
+   parts for every run):
+   - done: sparks, fast build of the renderer
+   - trails: `gNetPlayerWall::RenderBegin` (gWall.cpp)
+   - text: hint line, console, score label; keep the finished commands and
+     only lay the text out again when it changes
+   - minimap walls (`Map::DrawWalls`, cMap.cpp)
 2. **AI vision** offline: fewer or shorter rays for AIs far from the
    player, or less frequent thinking.
 3. **Trail polygons** on busy servers: distance/behind-camera culling per
@@ -377,7 +408,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  shared cycle textures, no heap walks at round start
+(this)  sparks in fixed point, renderer built -O2 ARM, time per part of the picture
+f58e318 shared cycle textures, no heap walks at round start
 e0d2b83 one key event per press (in-game menu flicker)
 b5cd99a soft-float in ITCM, onlinebench.sh, NDS_PROFILE_LOG
 f594c6a cheaper grid walk, replaytest.sh, persistent test setup
@@ -395,4 +427,5 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 452a599 software projection matrix stack
 ```
 
-The next task offered to the user: drawing online (section 7, task 1).
+The user asked for drawing in small steps (section 7, task 1). Next step:
+trails (`gNetPlayerWall::RenderBegin`).

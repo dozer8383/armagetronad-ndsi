@@ -59,6 +59,11 @@ void sr_ndsBindTexture( unsigned int texParam, unsigned int palParam, int width,
 // GL_TEXTURE_2D on/off (rNDSGLCompat routes glEnable/glDisable here)
 void sr_ndsEnableTexturing( bool enable );
 
+// Fast path for effects with many small lines: like BeginLines() and two
+// Vertex() calls, but the world coordinates are already 16.16 fixed point, so
+// there is no float math. Uses the current color.
+void sr_ndsLineFixed( int const a[3], int const b[3] );
+
 // polygons submitted this frame (hardware limit: 2048 polys / 6144 vertices)
 int sr_ndsPolygonCount();
 void sr_ndsResetPolygonCount();

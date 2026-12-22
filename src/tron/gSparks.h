@@ -40,12 +40,25 @@ class gSpark: public eReferencableGameObject{ // When the player nearly hits a e
 #ifndef USEPARTICLES
 #define SPARKS 10
 
+#ifdef __NDS__
+    // sparks are only for the eye, so the DS moves and draws them without
+    // float math: everything here is 16.16 fixed point
+    struct Particle
+    {
+        int x[3];       // position
+        int v[3];       // velocity
+        int heat;
+        int sinceBreak; // time since the last bounce
+    };
+    Particle particles[SPARKS];
+#else
     Vec3 x         [SPARKS];
     Vec3 lastX     [SPARKS];
     Vec3 preLastX  [SPARKS];
     Vec3 xDot      [SPARKS];
     REAL heat      [SPARKS];
     REAL lastBreak [SPARKS];
+#endif
     REAL sparkowncolor_r;
     REAL sparkowncolor_g;
     REAL sparkowncolor_b;

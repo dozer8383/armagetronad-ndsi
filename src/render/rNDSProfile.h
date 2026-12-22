@@ -64,7 +64,8 @@ private:
 #define NDS_PROFILE_CAT( a, b ) NDS_PROFILE_CAT2( a, b )
 #define NDS_PROFILE( bucket ) ndsProfScope NDS_PROFILE_CAT( ndsProfScope_, __LINE__ )( bucket )
 
-// polygons per object category (same nesting rule)
+// polygons and time per part of the picture (same nesting rule). Independent
+// of the buckets above: most of it is in NDS_PROF_DRAW, the last three are not.
 enum ndsPolyBucket
 {
     NDS_POLY_FLOOR,
@@ -72,13 +73,19 @@ enum ndsPolyBucket
     NDS_POLY_CYCLES,
     NDS_POLY_TRAILS,
     NDS_POLY_NAMES,
+    NDS_POLY_EFFECTS, // explosions, sparks
+    NDS_POLY_GPUWAIT, // waiting for the geometry engine to read a matrix back
+    NDS_POLY_HUD,     // per frame tasks: cockpit, console, scores
+    NDS_POLY_BOTTOM,  // bottom screen
     NDS_POLY_COUNT
 };
 int sr_ndsPolygonCount(); // rNDSRender.cpp
 struct ndsPolyState
 {
-    unsigned total[NDS_POLY_COUNT];
+    unsigned total[NDS_POLY_COUNT]; // polygons this period
+    unsigned time[NDS_POLY_COUNT];  // microseconds this period
     int child;
+    unsigned childTime;
 };
 extern ndsPolyState nds_polys;
 
@@ -87,18 +94,24 @@ class ndsPolyScope
 public:
     explicit ndsPolyScope( ndsPolyBucket bucket )
     : bucket_( bucket ), start_( sr_ndsPolygonCount() ), parentChild_( nds_polys.child )
+    , startTime_( unsigned( NDS_GetMicroseconds() ) ), parentChildTime_( nds_polys.childTime )
     {
         nds_polys.child = 0;
+        nds_polys.childTime = 0;
     }
     ~ndsPolyScope()
     {
         int n = sr_ndsPolygonCount() - start_;
         nds_polys.total[bucket_] += n - nds_polys.child;
         nds_polys.child = parentChild_ + n;
+        unsigned elapsed = unsigned( NDS_GetMicroseconds() ) - startTime_;
+        nds_polys.time[bucket_] += elapsed - nds_polys.childTime;
+        nds_polys.childTime = parentChildTime_ + elapsed;
     }
 private:
     ndsPolyBucket bucket_;
     int start_, parentChild_;
+    unsigned startTime_, parentChildTime_;
 };
 #define NDS_POLYS( bucket ) ndsPolyScope NDS_PROFILE_CAT( ndsPolyScope_, __LINE__ )( bucket )
 

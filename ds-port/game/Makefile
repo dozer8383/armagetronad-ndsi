@@ -65,11 +65,14 @@ LDFLAGS		:= -L$(DEPS)/protobuf-arm9 -Wl,--wrap=sqrtf
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
-# Simulation hot spots (grid walking, collisions, AI): soft-float heavy, so
-# they get -O2 and ARM code instead of -Os Thumb (later flags win).
+# Hot spots of the simulation (grid walking, collisions, AI) and of drawing
+# (every vertex goes through rNDSRender): they get -O2 and ARM code instead of
+# -Os Thumb (later flags win). Thumb also has no 64 bit multiplication, which
+# fixed point math needs.
 HOT_SOURCES	:= engine/eGameObject.cpp engine/eGrid.cpp engine/eSensor.cpp \
 		   engine/eWall.cpp tron/gCycleMovement.cpp tron/gCycle.cpp \
-		   tron/gAIBase.cpp tron/gWall.cpp tron/gSensor.cpp
+		   tron/gAIBase.cpp tron/gWall.cpp tron/gSensor.cpp \
+		   render/rNDSRender.cpp render/rNDSFont.cpp tron/gSparks.cpp
 HOT_OBJS	:= $(addprefix $(BUILDDIR)/,$(addsuffix .o,$(addprefix $(ROOT)/src/,$(HOT_SOURCES))))
 $(HOT_OBJS): CXXFLAGS += -O2 -marm
 $(HOT_OBJS): Makefile

@@ -713,6 +713,11 @@ static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, 
              nds_FreeHeap(), other );
     for ( int i = 0; i < NDS_PROF_COUNT; ++i )
         fprintf( f, " %s %u:%u", names[i], nds_prof.total[i], nds_prof.count[i] );
+    // parts of the picture: microseconds:polygons
+    static char const * const parts[] = { "floor", "rim", "cyclemodels", "trails", "names", "effects", "gpuwait", "hud", "bottom" };
+    static_assert( sizeof( parts ) / sizeof( parts[0] ) == NDS_POLY_COUNT, "names don't match the buckets" );
+    for ( int i = 0; i < NDS_POLY_COUNT; ++i )
+        fprintf( f, " %s %u:%u", parts[i], nds_polys.time[i], nds_polys.total[i] );
     fputc( '\n', f );
     fclose( f );
 }
@@ -733,9 +738,12 @@ void SDL_GL_SwapWindow( SDL_Window * )
     }
 
     // bottom screen changes of the last frame (HUD, status row)
-    nds_HudEndFrame();
+    {
+        NDS_POLYS( NDS_POLY_BOTTOM );
+        nds_HudEndFrame();
+        nds_BottomFrame();
+    }
     nds_NetPoll();
-    nds_BottomFrame();
 
     NDS_PROFILE( NDS_PROF_WAIT );
 
@@ -800,8 +808,8 @@ void SDL_GL_SwapWindow( SDL_Window * )
             sr_ndsLogProfile( frames, period, worstFrame, other, sentSum );
         memset( nds_prof.total, 0, sizeof( nds_prof.total ) );
         memset( nds_prof.count, 0, sizeof( nds_prof.count ) );
-        // polygons per category (rNDSProfile.h); printf them here when needed
         memset( nds_polys.total, 0, sizeof( nds_polys.total ) );
+        memset( nds_polys.time, 0, sizeof( nds_polys.time ) );
         sentSum = 0;
         worstFrame = 0;
         // (not counting the time for writing the log)

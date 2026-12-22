@@ -50,6 +50,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define DONTDOIT
 #include "rRender.h"
 #include "rNDSRender.h"
+#include "rNDSProfile.h"
 
 #include <vector>
 
@@ -69,6 +70,7 @@ enum Prim { P_NONE, P_LINES, P_TRIS, P_QUADS, P_LINE_STRIP, P_LINE_LOOP,
 
 float s_worldScale   = 1.0f;
 float s_vertexFactor = 4096.0f;   // (1 << 12) / s_worldScale
+int   s_vertexFactorFixed = 4096 << 16; // the same in 16.16, for sr_ndsLineFixed
 float s_arenaScale   = 1.0f;      // scale for 3D passes (sr_ndsSetArenaScale)
 
 // the world scale belongs to the projection: 3D (rViewport::Perspective)
@@ -91,6 +93,7 @@ void SetWorldScaleRaw( float scale )
 {
     s_worldScale = scale;
     s_vertexFactor = 4096.0f / scale;
+    s_vertexFactorFixed = static_cast< int >( s_vertexFactor * 65536.0f );
 }
 
 // texture state: what is bound and whether texturing is on
@@ -115,6 +118,15 @@ const u32 CMD_MTX_LOAD4 = REG2ID( MATRIX_LOAD4x4 );
 inline v16 toV16( float f )
 {
     int i = static_cast< int >( f * s_vertexFactor );
+    if ( i > 32767 )  i = 32767;
+    if ( i < -32768 ) i = -32768;
+    return static_cast< v16 >( i );
+}
+
+// the same for 16.16 fixed point
+inline v16 toV16Fixed( int f )
+{
+    int i = static_cast< int >( ( static_cast< long long >( f ) * s_vertexFactorFixed ) >> 32 );
     if ( i > 32767 )  i = 32767;
     if ( i < -32768 ) i = -32768;
     return static_cast< v16 >( i );
@@ -277,6 +289,20 @@ public:
         End();
     }
 
+    // see sr_ndsLineFixed
+    void LineFixed( int const a[3], int const b[3] )
+    {
+        if ( prim_ != P_LINES )
+            Begin( P_LINES );
+        ndsVertex va, vb;
+        va.x = toV16Fixed( a[0] ); va.y = toV16Fixed( a[1] ); va.z = toV16Fixed( a[2] );
+        vb.x = toV16Fixed( b[0] ); vb.y = toV16Fixed( b[1] ); vb.z = toV16Fixed( b[2] );
+        va.u = vb.u = u_; va.v = vb.v = v_;
+        va.color = vb.color = color_;
+        va.alpha = vb.alpha = alpha_;
+        EmitLine( va, vb );
+    }
+
     // ---------------- matrices ----------------
 
     virtual void ProjMatrix()  { MatrixMode( GL_PROJECTION ); }
@@ -296,8 +322,11 @@ public:
                 Port( CMD_MTX_MODE ) = GL_MODELVIEW;
                 Port( CMD_MTX_PUSH ) = 0;
                 Port( CMD_MTX_IDENT ) = 0;
-                while ( GFX_STATUS & ( 1 << 27 ) )
-                    ;
+                {
+                    NDS_POLYS( NDS_POLY_GPUWAIT );
+                    while ( GFX_STATUS & ( 1 << 27 ) )
+                        ;
+                }
                 for ( int i = 0; i < 16; ++i )
                     saved.m[i] = MATRIX_READ_CLIP[i];
                 Port( CMD_MTX_POP ) = 1;
@@ -737,6 +766,12 @@ void sr_ndsEnableTexturing( bool enable )
         s_nds->TextureChanged();
 }
 
+void sr_ndsLineFixed( int const a[3], int const b[3] )
+{
+    if ( s_nds )
+        s_nds->LineFixed( a, b );
+}
+
 int sr_ndsPolygonCount()          { return s_polyCount; }
 void sr_ndsResetPolygonCount()    { s_polyCount = 0; }
 void sr_ndsNewFrame()             { s_polyCount = 0; s_depthLayer = 0; }
@@ -912,8 +947,11 @@ void sr_ndsGetMatrix( GLenum pname, float * m )
         return;
 
     s_nds->End();
-    while ( GFX_STATUS & GFX_STATUS_BUSY )
-        ;
+    {
+        NDS_POLYS( NDS_POLY_GPUWAIT );
+        while ( GFX_STATUS & GFX_STATUS_BUSY )
+            ;
+    }
     for ( int i = 0; i < 16; ++i )
         m[i] = MATRIX_READ_CLIP[i] * ( 1.0f / 4096 );
 }
