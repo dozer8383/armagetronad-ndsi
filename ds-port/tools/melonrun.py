@@ -4,7 +4,7 @@
 usage: melonrun.py STEP [STEP ...]
   sleep:S               wait
   key:NAME[:HOLD]       X keysym through ds-port/tools/xinput.py (melonDS
-                        mapping in the scratch config: A=x, B=z, Select=BackSpace,
+                        mapping in the test config: A=x, B=z, Select=BackSpace,
                         Start=Return, L=q, R=w, D-pad = arrow keys)
   shot:NAME             screenshot -> NAME.png in ds-port/game; also writes
                         NAME-top.png / NAME-bottom.png (256x192 each)
@@ -15,7 +15,9 @@ Options (before the steps):
                         image (e.g. --cfg "NUM_AIS 10" for a heavy local game)
 
 Environment: MELONDS (binary), MELON_CFG (XDG_CONFIG_HOME with a DSi-mode
-melonDS.toml), MELON_SD (SD image; restored from MELON_SD.bak first).
+melonDS.toml; restored from MELON_CFG/melonDS.toml.good first), MELON_SD (SD
+image; restored from MELON_SD.bak first), defaults in ~/.local/share/melonDS-dsi;
+MELON_ROM (another ROM to run, e.g. an older build to compare with).
 Example (into a local game):
   melonrun.py boot nav-local sleep:4 shot:g
 """
@@ -28,12 +30,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.join(HERE, '..', 'game')
 SCRATCH = os.path.expanduser('~/.hermes/cache/scratch')
 MELON = os.environ.get('MELONDS', os.path.expanduser('~/tools/melonDS-git/build/melonDS'))
-CFG = os.environ.get('MELON_CFG', os.path.join(SCRATCH, 'melon-cfg'))
-SD = os.environ.get('MELON_SD', os.path.join(SCRATCH, 'melon-dsi-sd.img'))
+# console dumps, config and SD image: outside the repo and the (pruned) scratch dir
+DSI = os.path.expanduser('~/.local/share/melonDS-dsi')
+CFG = os.environ.get('MELON_CFG', os.path.join(DSI, 'cfg'))
+SD = os.environ.get('MELON_SD', os.path.join(DSI, 'sd.img'))
+ROM = os.environ.get('MELON_ROM', 'armagetronad-dsi.nds')
 
 # screen areas in the Xvfb root window (melonDS window at 0,0, menu bar above)
-TOP = '256x192+0+47'
-BOTTOM = '256x192+0+239'
+TOP = '256x192+0+22'
+BOTTOM = '256x192+0+214'
 
 # named step sequences
 MACROS = {
@@ -60,7 +65,7 @@ def expand(steps):
 
 def script(steps):
     lines = ['set -m', f'cd {shlex.quote(GAME)}',
-             f'LIBGL_ALWAYS_SOFTWARE=1 {shlex.quote(MELON)} armagetronad-dsi.nds > melon.log 2>&1 &',
+             f'LIBGL_ALWAYS_SOFTWARE=1 {shlex.quote(MELON)} {shlex.quote(ROM)} > melon.log 2>&1 &',
              'MPID=$!',
              # no window manager: keyboard focus follows the pointer
              f'sleep 2; python3 {shlex.quote(os.path.join(HERE, "xinput.py"))} "move:128,200"']
@@ -94,12 +99,19 @@ def main():
     cfg = None
     if args[:1] == ['--cfg']:
         cfg, args = args[1], args[2:]
+    # melonDS can rewrite its config with defaults after a crash
+    good = os.path.join(CFG, 'melonDS.toml.good')
+    if os.path.exists(good):
+        subprocess.run(['cp', good, os.path.join(CFG, 'melonDS', 'melonDS.toml')], check=True)
     if os.path.exists(SD + '.bak'):
         subprocess.run(['cp', SD + '.bak', SD], check=True)
     if cfg is not None:
         path = os.path.join(SCRATCH, 'autoexec.cfg')
         with open(path, 'w') as f:
             f.write(cfg.replace(';', '\n') + '\n')
+        # (the backup is a blank image: make the user dir)
+        subprocess.run(['mmd', '-D', 's', '-i', SD, '::/data', '::/data/armagetronad'],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(['mcopy', '-o', '-i', SD, path, '::/data/armagetronad/autoexec.cfg'], check=True)
     env = dict(os.environ, XDG_CONFIG_HOME=CFG, QT_QPA_PLATFORM='xcb')
     env.pop('WAYLAND_DISPLAY', None)

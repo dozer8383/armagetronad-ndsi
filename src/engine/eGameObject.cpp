@@ -46,6 +46,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eTeam.h"
 
 #include <map>
+#include <stdint.h>
+#include <string.h>
 
 uActionPlayer eGameObject::se_turnRight("CYCLE_TURN_RIGHT", -10);
 static uActionTooltip se_turnRightTooltip( uActionTooltip::Level_Essential, eGameObject::se_turnRight, 2, &ePlayer::VetoActiveTooltip );
@@ -178,6 +180,198 @@ struct eTempEdgePassing
 typedef std::multimap< REAL, eTempEdgePassing > eTempEdgeMap;
 
 
+// Floats compared as integers, cheap without a FPU: the order of the bits is the
+// order of the values if at least one of them is positive.
+static inline int32_t se_Bits( REAL f )
+{
+    int32_t bits;
+    static_assert( sizeof( bits ) == sizeof( f ), "REAL is not a 32 bit float" );
+    memcpy( &bits, &f, sizeof( bits ) );
+    return bits;
+}
+// the same for the absolute value
+static inline int32_t se_AbsBits( REAL f )
+{
+    return se_Bits( f ) & 0x7fffffff;
+}
+// checks 0 <= f <= max (false for -0)
+static inline bool se_InRange( REAL f, REAL max )
+{
+    return uint32_t( se_Bits( f ) ) <= uint32_t( se_Bits( max ) );
+}
+
+// One step of a walk along a straight line through the grid: finds the edge the
+// line leaves a face through. Only handles the clear cases, where the line keeps
+// its distance from all corners; the edge then follows from the sides the corners
+// are on. eGameObject::Move()'s search, which rates all edges with about five
+// divisions each, does the rest. In the clear cases, the search would pick the
+// same edge, and the crossing is calculated with the same operations here, so it
+// makes no difference to the results which of the two was used. Take care to keep
+// it that way: clients and servers need to agree on them.
+class eStraightExit
+{
+public:
+    eHalfEdge * edge;  // the edge to leave through
+    eCoord      cross; // the point where that happens
+    REAL        edgeRatio; // its position along the edge
+
+    eStraightExit( eCoord const & start, eCoord const & stop )
+    : edge( NULL ), edgeRatio( .5 ), start_( start ), stop_( stop ), line_( stop - start )
+    , lineSquared_( eCoord::F( line_, line_ ) ), along_( 0 )
+    , parallel_( ( fabsf( line_.x ) + fabsf( line_.y ) ) * REAL( 2.5E-7 ) )
+    {
+    }
+
+    // position of the crossing along the whole line
+    REAL Ratio() const { return along_ / lineSquared_; }
+
+    // face: the face to leave, pos: current position, vec: stop - pos,
+    // length: |vec.x| + |vec.y|, in: the edge the face was entered through.
+    // Returns false if the case is not clear or if stop may be inside the face.
+    bool Find( eFace const & face, eCoord const & pos, eCoord const & vec, REAL length, eHalfEdge const * in )
+    {
+        eHalfEdge * edges[3];
+        edges[0] = face.Edge();
+        edges[1] = edges[0]->Next();
+        edges[2] = edges[1]->Next();
+        if ( edges[2]->Next() != edges[0] )
+            return false;
+
+        // The distance to keep from the corners. .01 is also the highest score
+        // the search gives an edge; it subtracts the distance between the line
+        // and the crossing. That's (almost) 0 for the right edge, and at least
+        // this for the others.
+        REAL const minDistance = length * REAL( .01 );
+        int32_t const minDistanceBits = se_Bits( minDistance );
+
+        // the sides of the line the corners are on
+        int left = 0;
+        for ( int i = 0; i < 3; ++i )
+        {
+            REAL side = ( *edges[i]->Point() - pos ) * vec;
+            if ( se_AbsBits( side ) < minDistanceBits )
+                return false;
+            if ( se_Bits( side ) > 0 )
+                left |= 1 << i;
+        }
+
+        // the line leaves where they change from right to left
+        static signed char const exits[8] = { -1, 2, 0, 2, 1, 1, 0, -1 };
+        int const exit = exits[left];
+        if ( exit < 0 || edges[exit] == in )
+            return false;
+
+        eHalfEdge * const e = edges[exit];
+        eCoord const & a = *e->Point();
+        eCoord const & b = *edges[exit < 2 ? exit + 1 : 0]->Point();
+        eCoord const edgeVec = b - a;
+
+        // the end point needs to be clearly beyond that edge (see eFace::IsInside())
+        if ( se_Bits( edgeVec * ( stop_ - b ) ) <= se_Bits( EPS ) )
+            return false;
+
+        // walls almost parallel to the line get a lower score
+        if ( e->GetWall() )
+        {
+            REAL const across = edgeVec * vec;
+            if ( se_Bits( across ) <= se_Bits( REAL( 1E-5 ) ) ||
+                 se_Bits( across ) <= se_AbsBits( REAL( .0125 ) * eCoord::F( edgeVec, vec ) ) )
+                return false;
+        }
+
+        // the crossing, see eHalfEdge::IntersectCareless() (first the condition
+        // for almost parallel lines there, simplified to the safe side) ...
+        REAL const inv = line_ * edgeVec;
+        if ( se_AbsBits( inv ) <= se_Bits( parallel_ * ( fabsf( edgeVec.x ) + fabsf( edgeVec.y ) ) ) )
+            return false;
+        cross = start_ - line_ * ( ( ( start_ - a ) * edgeVec ) / inv );
+
+        // ... and moved exactly onto the edge
+        edgeRatio = eCoord::F( cross - a, edgeVec ) / eCoord::F( edgeVec, edgeVec );
+        if ( !se_InRange( edgeRatio, 1 ) )
+            return false;
+        cross = a + edgeVec * edgeRatio;
+
+        // was pos on the line?
+        if ( se_AbsBits( vec * ( cross - pos ) ) > se_Bits( minDistance * REAL( .2 ) ) )
+            return false;
+
+        // is the crossing between start and stop?
+        along_ = eCoord::F( cross - start_, line_ );
+        if ( !se_InRange( along_, lineSquared_ ) )
+            return false;
+
+        edge = e;
+        return true;
+    }
+
+private:
+    eCoord const start_, stop_, line_;
+    REAL const lineSquared_;
+    REAL along_;          // position of the crossing along the line times lineSquared_
+    REAL const parallel_; // limit factor for almost parallel edges
+};
+
+// Watches whether a movement gets closer to its target. The full calculation
+// is put off while it obviously does.
+class eApproach
+{
+public:
+    eApproach(): lastDistance_( 1E+30 ), obvious_( 1E+30 ), pending_( 0 ) {}
+
+    // takes the next vector to the target. Returns true if it is obviously closer
+    // than the last one; otherwise, call IsCloser().
+    bool IsObviouslyCloser( eCoord const & vec )
+    {
+        REAL const squared = vec.NormSquared();
+        if ( se_Bits( squared ) >= se_Bits( obvious_ ) )
+            return false;
+        if ( pending_ == MAX_PENDING )
+            Flush();
+        squares_[ pending_++ ] = squared;
+        SetObvious( squared );
+        return true;
+    }
+
+    // the full check
+    bool IsCloser( REAL distance )
+    {
+        Flush();
+        if ( distance >= lastDistance_ )
+        {
+            obvious_ = 0;
+            return false;
+        }
+        Add( distance );
+        SetObvious( distance * distance );
+        return true;
+    }
+private:
+    // (lastDistance_ never gets lower than the last distance by more than EPS and rounding)
+    void SetObvious( REAL squared ) { obvious_ = squared * REAL( 1 - 1.0/65536 ); }
+
+    void Add( REAL distance )
+    {
+        if ( lastDistance_ > 1E+29 )
+            lastDistance_ = distance * 1.1;
+        lastDistance_ = .1 * lastDistance_ + distance * (.9 - EPS);
+    }
+
+    void Flush()
+    {
+        for ( int i = 0; i < pending_; ++i )
+            Add( sqrtf( squares_[i] ) );
+        pending_ = 0;
+    }
+
+    enum { MAX_PENDING = 16 };
+    REAL lastDistance_;           // the (smoothed) distance of the last step
+    REAL obvious_;                // squared distances below this are certainly closer
+    REAL squares_[MAX_PENDING];   // squared distances not yet put into lastDistance_
+    int pending_;
+};
+
+
 // moves
 void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool useTempWalls )
 {
@@ -193,9 +387,7 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
         return;
     }
 
-    tStackObject< ePoint > start(pos),stop(dest);
-    ePoint* pstart = &start;
-    ePoint* pstop = &stop;
+    eCoord start(pos),stop(dest);
 
     // clip movement to rim walls
     REAL clip = eWallRim::Clip(start,stop,-10);
@@ -208,7 +400,7 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
     {
         st_Breakpoint();
 
-        static_cast<eCoord&>(stop) = dest;
+        stop = dest;
         eWallRim::Bound(stop,-10);
 
         return;
@@ -217,9 +409,6 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
 
     //  se_GridRange(dest.Norm_squared());
     eTempEdgeMap tempCollisions;
-
-    tStackObject< eTempEdge >  te( pstart, pstop );
-    eHalfEdge  &e=*te.Edge(0);
 
     // check all the currently drawn eWalls:
 
@@ -243,10 +432,9 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
                 {
                     continue;
                 }
-                tJUST_CONTROLLED_PTR< ePoint > new_cross_p=e.IntersectWith(other_e);
-                if (new_cross_p){
-                    REAL e_ratio =e.Ratio(*new_cross_p);
-                    REAL o_ratio =other_e->Ratio(*new_cross_p);
+                eCoord new_cross;
+                REAL e_ratio, o_ratio;
+                if ( eHalfEdge::Intersect( start, stop, other_e, new_cross, e_ratio, o_ratio ) ){
                     if (0<=e_ratio && 1>=e_ratio &&
                             0<=o_ratio && 1>=o_ratio)
                     { // find the fall
@@ -273,8 +461,8 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
     // find a replacement face if required
     FindCurrentFace();
 
-    // the total distance to travel
-    REAL totalDistance = ( stop - pos ).Norm();
+    // where the walk through the grid starts
+    eCoord const walkStart = pos;
 
     if (currentFace){
         // start iterator for collisions with temporary walls
@@ -282,135 +470,168 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
 
         int timeout = se_moveTimeout;
 
-        REAL lastDistance = 1E+30; // the distance of pos and stop in the last step
+        eApproach approach;        // checks we're getting closer to stop
         eHalfEdge *in    = NULL;   // incoming edge to prevent entdless loop
 
-        while (currentFace && timeout >0 && !currentFace->IsInside(stop)){
+        eStraightExit exit( start, stop );
+        // the straight walk's tolerances cover rounding errors for grids up to this size
+        bool const straightGrid = grid->maxNormSquared < 5E+7;
+        // and distances to stop above this
+        REAL straightLength = -1;
+
+        while (currentFace && timeout >0){
             // the vector to our destination:
             eCoord vec=stop - pos;
 
+            REAL const length = fabsf( vec.x ) + fabsf( vec.y );
+            if ( se_Bits( straightLength ) < 0 )
+                straightLength = std::max( REAL( 1E-4 ), 3 * EPS * length );
+
+            // try the quick way first
+            bool const straight = straightGrid && se_Bits( length ) > se_Bits( straightLength ) &&
+                                  exit.Find( *currentFace, pos, vec, length, in );
+            if ( !straight && currentFace->IsInside(stop) )
+                break;
+
             // count down timeout if we're moving into the wrong direction
-            REAL distance = vec.Norm();
-            if ( distance >= lastDistance )
+            if ( straight && approach.IsObviouslyCloser( vec ) )
             {
-                timeout--;
+                timeout = se_moveTimeout;
             }
             else
             {
-                timeout = se_moveTimeout;
-                if ( lastDistance > 1E+29 )
-                    lastDistance = distance * 1.1;
-                lastDistance = .1 * lastDistance + distance * (.9 - EPS);
-
-                // check if the target has been reached within tolerance; it can only make matters
-                // worse then to continue, even if the current face claims we're not part of it.
-                if ( distance <= EPS * totalDistance )
+                REAL const distance = vec.Norm();
+                if ( !approach.IsCloser( distance ) )
                 {
-                    // st_Breakpoint();
-                    break;
+                    timeout--;
+                }
+                else
+                {
+                    timeout = se_moveTimeout;
+
+                    // check if the target has been reached within tolerance; it can only make matters
+                    // worse then to continue, even if the current face claims we're not part of it.
+                    if ( distance <= EPS * ( stop - walkStart ).Norm() )
+                    {
+                        // st_Breakpoint();
+                        break;
+                    }
                 }
             }
+            eHalfEdge *best  = exit.edge;           // the best face to leave
+            REAL bestERatio  = .5;
+            REAL bestRRatio  = exit.edgeRatio;
+            eCoord bestCross = exit.cross;
+
+            if ( !straight )
+            {
+                eHalfEdge *run   = currentFace->Edge(); // runs through all edges of the face
+                eHalfEdge *end   = run;
+                REAL bestScore   = -10.0;
+                REAL const distance = vec.Norm();
+                best             = NULL;
+                bestRRatio       = .5;
+                bestCross        = eCoord(0,0);
+
 #ifdef DEBUG_X
 rerun:
 #endif
-
-            eHalfEdge *run   = currentFace->Edge(); // runs through all edges of the face
-            eHalfEdge *best  = NULL;                // the best face to leave
-            eHalfEdge *end   = run;
-            REAL bestScore   = -10.0;
-            REAL bestERatio  = .5;
-            REAL bestRRatio  = .5;
-            eCoord bestCross   (0,0);
-
-            // look for the best way out
-            do
-            {
-                run = run->Next();
-
-                if (run == in) // never leave through the edge we entered
-                    continue;
-
-                eCoord runVec = run->Vec();
-
-                REAL score = runVec * vec / ( se_EstimatedRangeOfMult( runVec, vec ) + EPS );
-                static const REAL smallBias = .01;
-
-                // keep a bit of the score, but not too much. We want to
-                // sort out exactly parallel walls here.
-                if ( score > smallBias || ( score > 0 && !run->GetWall() ) )
-                    score = smallBias;
-
-                eCoord cross = e.IntersectWithCareless(run);
-
-                // project crossing to face edge without score penalty
-                REAL run_ratio = run->Ratio(cross);
-                if ( !good( run_ratio ) )
+                // look for the best way out
+                do
                 {
-                    // score -= 100;
-                    run_ratio = .5;
-                }
+                    run = run->Next();
 
-                if (run_ratio < 0)
-                {
-                    // score += run_ratio;
-                    run_ratio = 0;
-                }
-                else if (run_ratio > 1)
-                {
-                    // score += (1-run_ratio);
-                    run_ratio = 1;
-                }
-                cross = *run->Point() + run->Vec() * run_ratio;
+                    if (run == in) // never leave through the edge we entered
+                        continue;
 
-                // determine how far off the movement edge the modified intersection lies
-                REAL e_side  = vec * ( cross - pos ) / distance;
-                score -= fabs( e_side );
-                // REAL run_side  = runVec * ( cross - *run->Point() ) / runVec.NormSquared();
+                    eCoord runVec = run->Vec();
 
-                REAL e_ratio   = e.Ratio(cross);
+                    REAL score = runVec * vec / ( se_EstimatedRangeOfMult( runVec, vec ) + EPS );
+                    static const REAL smallBias = .01;
 
-                // see whether the intersection is beyond the end points of the movement vector
-                if ( !good( e_ratio ) )
-                {
-                    score -= 100;
-                    e_ratio = .5;
+                    // keep a bit of the score, but not too much. We want to
+                    // sort out exactly parallel walls here.
+                    if ( score > smallBias || ( score > 0 && !run->GetWall() ) )
+                        score = smallBias;
+
+                    eCoord cross = eHalfEdge::IntersectCareless( start, stop, run );
+
+                    // project crossing to face edge without score penalty
+                    REAL run_ratio = run->Ratio(cross);
+                    if ( !good( run_ratio ) )
+                    {
+                        // score -= 100;
+                        run_ratio = .5;
+                    }
+
+                    if (run_ratio < 0)
+                    {
+                        // score += run_ratio;
+                        run_ratio = 0;
+                    }
+                    else if (run_ratio > 1)
+                    {
+                        // score += (1-run_ratio);
+                        run_ratio = 1;
+                    }
+                    cross = *run->Point() + run->Vec() * run_ratio;
+
+                    // determine how far off the movement edge the modified intersection lies
+                    REAL e_side  = vec * ( cross - pos ) / distance;
+                    score -= fabs( e_side );
+                    // REAL run_side  = runVec * ( cross - *run->Point() ) / runVec.NormSquared();
+
+                    REAL e_ratio   = eCoord::V( start, cross, stop );
+
+                    // see whether the intersection is beyond the end points of the movement vector
+                    if ( !good( e_ratio ) )
+                    {
+                        score -= 100;
+                        e_ratio = .5;
+                    }
+
+                    if (e_ratio < 0)
+                    {
+                        score += e_ratio;
+                        e_ratio = 0;
+                    }
+                    else if (e_ratio > 1)
+                    {
+                        score += (1-e_ratio);
+                        e_ratio = 1;
+                    }
+
+                    if (score > bestScore)
+                    {
+                        best       = run;
+                        bestScore  = score;
+                        bestERatio = e_ratio;
+                        bestRRatio = run_ratio;
+                        bestCross  = cross;
+                    }
+
                 }
-
-                if (e_ratio < 0)
-                {
-                    score += e_ratio;
-                    e_ratio = 0;
-                }
-                else if (e_ratio > 1)
-                {
-                    score += (1-e_ratio);
-                    e_ratio = 1;
-                }
-
-                if (score > bestScore)
-                {
-                    best       = run;
-                    bestScore  = score;
-                    bestERatio = e_ratio;
-                    bestRRatio = run_ratio;
-                    bestCross  = cross;
-                }
-
-            }
-            while (run != end);
+                while (run != end);
 
 #ifdef DEBUG_X
-            if ( !good( bestScore ) || bestScore < -50 )
-            {
-                st_Breakpoint();
-                goto rerun;
-            }
+                if ( !good( bestScore ) || bestScore < -50 )
+                {
+                    st_Breakpoint();
+                    goto rerun;
+                }
 #endif
+            }
 
 #define TIME( ratio ) ( startTime+(endTime-startTime)*( ratio ) )
 
             if (best)
             {
+                // the time of the crossing only matters if there is a wall to pass
+                bool const passing = currentTempCollision != tempCollisions.end() || best->GetWall() ||
+                                     ( best->Other() && best->Other()->GetWall() );
+                if ( straight && passing )
+                    bestERatio = exit.Ratio();
+
                 // handle stored temp collisions
                 while ( currentTempCollision != tempCollisions.end() && (*currentTempCollision).first < bestERatio )
                 {
@@ -424,7 +645,7 @@ rerun:
                     ++ currentTempCollision;
                 }
 
-                REAL time=TIME( bestERatio );
+                REAL time = passing ? TIME( bestERatio ) : startTime;
 
                 // move to the collision point
                 pos = bestCross;

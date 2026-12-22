@@ -155,9 +155,17 @@ public:
     // does not allways lie within the two edges
     eCoord IntersectWithCareless(const eHalfEdge *e2) const;
 
+    // the same for the line from a to b
+    static eCoord IntersectCareless(const eCoord &a, const eCoord &b, const eHalfEdge *e2);
+
     // the same, but with checks: if the two edges don't intersect,
     // NULL is returned.
     ePoint * IntersectWith(const eHalfEdge *e2) const;
+
+    // the same for the line from a to b: false if there is no intersection,
+    // otherwise its position as a ratio along the line and along e2
+    static bool Intersect(const eCoord &a, const eCoord &b, const eHalfEdge *e2,
+                          eCoord &cross, REAL &ratio, REAL &ratio2);
 
     // inserts an eEdge into the grid
     void CopyIntoGrid(eGrid *grid, bool change_grid=1);

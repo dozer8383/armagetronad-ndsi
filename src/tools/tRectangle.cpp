@@ -186,6 +186,10 @@ static inline REAL se_Clip( tCoord const & start, tCoord & stop,
 
 REAL tRectangle::Clip( tCoord const & start, tCoord & stop ) const
 {
+    // the usual case: nothing to clip
+    if ( Contains( stop ) )
+        return 1;
+
     // clip in x-direction
     REAL rx = se_Clip( start, stop, low_, tCoord(-1,0) );
     if ( rx >= 1 )

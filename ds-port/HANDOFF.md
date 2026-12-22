@@ -2,7 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of commit `3599b87` (2026-12-21).
+are out of date; this file is current as of the "cheaper grid walk" commit
+(2026-12-21).
 
 ## 1. The project
 
@@ -73,21 +74,20 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 - Python edit helper: `ds-probe/dsport.py` `edit(path, [(old, new), ...])`.
   It does exact-once replacement; paths are relative to `src/` or absolute.
 
-## 4. Test environment (melonDS) – NEEDS RECREATING
+## 4. Test environment (melonDS)
 
 - melonDS from git: `~/tools/melonDS-git/build/melonDS`. Release 1.1 hangs
   on DSi SD writes, so don't use it.
 - The user's DSi dumps are in `~/.local/share/melonDS-dsi/`:
   `NDS_Bios7i.bin`, `NDS_Bios9i.bin`, `dsifirmware.bin`, `dsi_nand.bin`.
   Personal data; never copy them into the repo.
-- **The scratch dir was pruned on 2026-12-21 20:49.** The melonDS config
-  (`~/.hermes/cache/scratch/melon-cfg/melonDS/melonDS.toml`), the SD image
-  `melon-dsi-sd.img` and its `.bak` are gone. `ds-port/tools/melonrun.py`
-  still points there (`MELON_CFG`, `MELON_SD` environment overrides). Put
-  the new setup somewhere persistent, outside the repo, e.g.
-  `~/.local/share/melonDS-dsi/cfg` and `.../sd.img`, and set the env vars
-  or the defaults in melonrun.py.
-- Recreate melonDS.toml. Run melonDS once to get a default file, then set:
+- The test config and SD image live next to them: `cfg/melonDS/melonDS.toml`
+  (melonrun.py restores it from `cfg/melonDS.toml.good` before each run),
+  `sd.img` and the blank `sd.img.bak`. The user's own melonDS config in
+  `~/.config/melonDS` is separate; don't touch it.
+- If it has to be recreated: copy the user's melonDS.toml, then set (also
+  software renderer, `[Screen] UseGL = false`, `[JIT] Enable = false` for the
+  GDB stub, empty window Geometry):
   - `[Emu] ConsoleType = 1`.
   - `[DSi] BIOS9Path, BIOS7Path, FirmwarePath, NANDPath` to the dumps.
     Leave `ExternalBIOSEnable = false`.
@@ -112,9 +112,9 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
     | Right | 16777236 | arrow |
     | Down | 16777237 | arrow |
 
-  - Keep a copy of the finished toml. melonDS sometimes rewrites it with
-    defaults after a crash. The tell is the "MAC: 00:09:BF:11:22:33" line in
-    melon.log, or the melonDS splash instead of the game.
+  - melonDS sometimes rewrites the toml with defaults after a crash; the tell
+    is the melonDS splash instead of the game. (The "MAC: 00:09:BF:11:22:33"
+    line in melon.log is no sign of it, it's there in good runs too.)
 - SD image: `mkfatimg <dir-with-a-file> <img> 65536 4096`, then copy it to
   `<img>.bak`. melonrun.py restores the image from the .bak before every run,
   so each run starts fresh. The game creates `sd:/data/armagetronad` itself,
@@ -135,8 +135,12 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   - `shot:NAME` writes NAME.png, NAME-top.png and NAME-bottom.png (256x192)
     in `ds-port/game`.
   - `--cfg` writes autoexec.cfg onto the SD image.
+  - `MELON_ROM=other.nds` runs another ROM, for before/after comparisons.
   - It moves the pointer onto the window before keys (no window manager, so
     focus follows the pointer; without it keys are silently ignored).
+- `replaytest.sh base [SECONDS]` before a simulation change, `replaytest.sh
+  check` after it: records AI-only games on a PC server build, replays them
+  with the changed code and compares every position and value bit for bit.
 - `xinput.py`: XTEST keys and mouse, used by melonrun.
 - `gdbsample.py ELF [N] [RUN_S]`: sampling profiler.
   - Speaks the GDB remote protocol to melonDS directly; about 4 samples/s.
@@ -163,8 +167,10 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 - Repeatable heavy load: a local game with 10 AIs:
   `melonrun.py --cfg "SP_NUM_AIS 10;SP_AUTO_AIS 0;SP_MIN_PLAYERS 11" boot
   setup nav-local sleep:8 shot:q0 sleep:12 shot:q1`.
-- q0 is the start of the round; q1, about 20 s in, is the busy converging
-  phase the user complains about. Single-player games read the `SP_*`
+- q0 is the start of the round; q1, about 20 s in, is a busy phase. Two
+  shots miss the worst seconds, and rounds differ from run to run: to compare
+  builds, append the profiler buckets and call counts to a file on the SD
+  each second (fopen "a", fclose) and compare time per call. Single-player games read the `SP_*`
   settings, not `NUM_AIS`.
 - Online: the browser reorders as pings arrive, so a fixed number of Down
   presses lands on random servers. Sumobar needs a map download, which
@@ -226,6 +232,7 @@ Done so far (commits in order):
 | 43145b4 | 6-segment wheels; skip cycles behind the camera | cycles were 60–75% of polygons; 180 → 112 per cycle |
 | 1fe93a2 | no vblank wait after the swap; wait only if no vblank since the last swap | 15 → 23 fps |
 | 3599b87 | simulation speedups (below) | busy 9–11 → 16–19 fps; sim 63–79 → 33–41 ms |
+| grid walk | cheaper `eGameObject::Move` (below) | busy 11 → 17 fps, worst second 5 → 12; sim 87 → 33 ms |
 
 3599b87 in detail:
 - tCoord operators forced inline (`TCOORD_INLINE`), sqrtf.
@@ -235,18 +242,26 @@ Done so far (commits in order):
 - Skew animation ray casts only for cycles near the camera.
 - Fixed the camera culling test: it used the cross product.
 
-Current numbers:
-- Start of a round: ~31 fps.
-- Busy converging phase: 16–19 fps. Per frame: sim 33–41, draw 9–16,
-  wait 0, other 4–5 ms.
-- A 60 fps frame is 16.7 ms, so simulation needs to drop several times over.
+Grid walk in detail (results bit for bit the same, replaytest.sh):
+- `eStraightExit` (eGameObject.cpp) picks the exit edge from the sides the
+  face's corners are on and only calculates that edge's crossing; near
+  corners and parallel walls the old search runs. 95% of steps take it.
+- `eApproach` puts off the progress check (double arithmetic, sqrt).
+- No temporary points/edges allocated per Move; early outs in
+  `tRectangle::Clip`, `eFace::IsInside` and `Insideness`.
+
+Current numbers (seconds with 60+ ray casts per frame, 10 AIs):
+- 12–21 fps, average 17. Per frame: sim 33 (worst 48), draw 22, other 5–7 ms.
+- Per `Move` call: 159 µs + 34 µs FindCurrentFace (before: 388 + 50).
+- Profile (gdbsample, 400 samples): ~40% of all time is inside the soft-float
+  routines (`__aeabi_fadd` 15%, `fmul` 8%, ...).
+- A 60 fps frame is 16.7 ms: simulation and drawing both need to shrink.
 
 What the simulation time is (measured):
 - `eSensor::detect` ray casts. Each walks the grid through
-  `eGameObject::Move`, about 0.35 ms per cast (soft-float: ~4–5 divisions
-  per face edge in the "best way out" loop, `eHalfEdge::Ratio`,
-  `IntersectWithCareless`, `se_EstimatedRangeOfMult`).
-- 70–130 casts per frame with 10 AIs:
+  `eGameObject::Move`. The cost grows with the number of walls around:
+  before the grid walk change 0.1 ms in an empty arena, up to 0.5 ms busy.
+- 70–130 casts per frame with 10 AIs (more when frames get longer):
   - AI vision: `gAISensor` in `src/tron/gAIBase.cpp`, ~50 per frame. Local
     games only; online the server runs the AIs.
   - Wall acceleration: 2 per cycle per step
@@ -257,13 +272,9 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
-1. **Cheaper grid walk** (`eGameObject::Move`, the face-exit loop).
-   - Remove divisions: compare cross-product signs and scale instead of
-     ratios, and compute ratios only for the chosen exit edge.
-   - Results must stay identical; gameplay/netcode depends on them.
-     Validate by logging positions/hits for a fixed scenario before and
-     after.
-   - Benefits everything, online too.
+1. **Soft-float routines into ITCM.** `__aeabi_fadd/fmul/fdiv/fcmp*` run from
+   main RAM through the 8 KB cache; ITCM has ~29 KB free (2.9 of 32 KB used).
+   Same code, so same results; helps simulation and drawing, online too.
 2. **Online slowdown.** The user saw ~1 fps with 10 players on the
    retrocycles "Deathmatch" server; 10 local AIs run at 16–19.
    - Join a busy server and read the status row: is it n (sn_Receive:
@@ -281,7 +292,7 @@ Recommended next tasks, in order:
      (`sg_ndsMaxWallRepeats`). Lines don't need that split.
 5. Release build: non-debug libnds, then measure again. The user tests
    DEBUG builds.
-6. Then fixed point or hot code in ITCM if still short.
+6. Then fixed point or more hot code in ITCM if still short.
 
 ## 8. Other open items
 
@@ -330,6 +341,7 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
+(this)  cheaper grid walk, replaytest.sh, persistent test setup
 3599b87 simulation speedups and profiling tools
 1fe93a2 don't wait for the vblank after the swap
 43145b4 fewer cycle polygons (6-segment wheels, skip cycles behind the camera)
@@ -344,5 +356,5 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 452a599 software projection matrix stack
 ```
 
-The last thing the user was offered and hadn't answered: "cheaper grid walk"
-(section 7, task 1).
+The next task offered to the user: soft-float routines into ITCM (section 7,
+task 1).

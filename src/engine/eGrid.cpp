@@ -607,16 +607,37 @@ REAL eFace::Insideness(const eCoord& c, const eCoord& direction ) const
 
 REAL eFace::Insideness(const eCoord& c ) const
 {
-    return Insideness( c, eCoord(), eCoord() );
+    // Insideness( c, eCoord(), eCoord() ) without the terms that vanish
+    eHalfEdge *run = edge;
+    if (!run)
+        return -1000000000;
+
+    REAL ret = 1000000000;
+
+    eCoord *last_p = run->Point();
+    run = run->next;
+    const eHalfEdge *stop = run;
+
+    do
+    {
+        tASSERT(run && run->Face() == this);
+        eCoord *p = run->Point();
+
+        REAL val = ( *last_p - *p )*( c - *p );
+        if ( val < ret )
+            ret = val;
+
+        last_p = p;
+        run = run->next;
+    }
+    while (run && stop != run);
+
+    return ret;
 }
 
 // ckeck if the given point lies inside this face (edges included)
 bool eFace::IsInside(const eCoord &c) const
 {
-    // flags storing whether there is a point of the triangle with bigger/smaller coordinates
-    // than the test coords
-    bool xLower=false, xHigher=false, yLower=false, yHigher=false;
-
     eHalfEdge *run = edge;
     if (!run)
         return false;
@@ -632,15 +653,6 @@ bool eFace::IsInside(const eCoord &c) const
         eCoord ed=*last_p - *p;
         eCoord cc= c - *p;
 
-        if ( p->x <= c.x + EPS )
-            xLower = true;
-        if ( p->x >= c.x - EPS )
-            xHigher = true;
-        if ( p->y <= c.y + EPS )
-            yLower = true;
-        if ( p->y >= c.y - EPS )
-            yHigher = true;
-
         if (ed*cc<-EPS)
             return false;
 
@@ -649,7 +661,28 @@ bool eFace::IsInside(const eCoord &c) const
     }
     while (run && stop != run);
 
-    // test if the point is in the bounding rectangle of the triangle
+    // test if the point is in the bounding rectangle of the triangle:
+    // flags storing whether there is a point of the triangle with bigger/smaller coordinates
+    // than the test coords
+    bool xLower=false, xHigher=false, yLower=false, yHigher=false;
+    run = edge->next;
+    REAL const xMax = c.x + EPS, xMin = c.x - EPS, yMax = c.y + EPS, yMin = c.y - EPS;
+    do
+    {
+        eCoord const & p = *run->Point();
+        if ( p.x <= xMax )
+            xLower = true;
+        if ( p.x >= xMin )
+            xHigher = true;
+        if ( p.y <= yMax )
+            yLower = true;
+        if ( p.y >= yMin )
+            yHigher = true;
+
+        run = run->next;
+    }
+    while (run && stop != run);
+
     return xLower && xHigher && yLower && yHigher;
 }
 
@@ -2276,15 +2309,20 @@ eHalfEdge::eHalfEdge(ePoint *a, ePoint *b, eWall *w)
 // does not allways lie within the two edges
 eCoord eHalfEdge::IntersectWithCareless(const eHalfEdge *e2) const
 {
-    eCoord vec  = *other->Point()     -     *Point();
+    return IntersectCareless( *Point(), *other->Point(), e2 );
+}
+
+eCoord eHalfEdge::IntersectCareless(const eCoord &a, const eCoord &b, const eHalfEdge *e2)
+{
+    eCoord vec  = b - a;
     eCoord e2vec= *e2->other->Point() - *e2->Point();
-    eCoord e2_t = *Point()     - *e2->Point();
+    eCoord e2_t = a     - *e2->Point();
 
     REAL inv = (vec*e2vec);
     if (fabs(inv) > EPS * se_EstimatedRangeOfMult( vec, e2vec ) )
     {
         // return intersection poin
-        return (*Point()-vec*((e2_t*e2vec)/inv));
+        return (a-vec*((e2_t*e2vec)/inv));
     }
     else
     {
@@ -2294,7 +2332,7 @@ eCoord eHalfEdge::IntersectWithCareless(const eHalfEdge *e2) const
         REAL m2 = e2vec.Norm();
         if ( m1 + m2 <= 0 ) // sanity check weights
             m1=m2=1;
-        return ((*Point() + *other->Point())*m2 + (*e2->Point() + *e2->other->Point())*m1)*(.5/(m1+m2));
+        return ((a + b)*m2 + (*e2->Point() + *e2->other->Point())*m1)*(.5/(m1+m2));
     }
 }
 
@@ -2302,24 +2340,31 @@ eCoord eHalfEdge::IntersectWithCareless(const eHalfEdge *e2) const
 // NULL is returned.
 ePoint * eHalfEdge::IntersectWith(const eHalfEdge *e2) const
 {
-    eCoord vec  = *other->Point()     -     *Point();
+    eCoord ret;
+    REAL ratio, ratio2;
+    if ( !Intersect( *Point(), *other->Point(), e2, ret, ratio, ratio2 ) )
+        return NULL;
+
+    return tNEW(ePoint) (ret);
+}
+
+bool eHalfEdge::Intersect(const eCoord &a, const eCoord &b, const eHalfEdge *e2,
+                          eCoord &cross, REAL &ratio, REAL &ratio2)
+{
+    eCoord vec  = b - a;
     eCoord e2vec= *e2->other->Point() - *e2->Point();
-    eCoord e2_t = *Point()     - *e2->Point();
+    eCoord e2_t = a - *e2->Point();
 
     REAL div=(vec*e2vec);
 
-    if (div==0) return NULL;
+    if (div==0) return false;
 
-    eCoord ret=*Point()-vec*((e2_t*e2vec)/ div);
+    cross = a-vec*((e2_t*e2vec)/ div);
 
-
-    REAL v=Ratio(ret);
-    if (v<0 || v>1) return NULL;
-    v=e2->Ratio(ret);
-    if (v<0 || v>1) return NULL;
-
-    return tNEW(ePoint) (ret);
-
+    ratio = eCoord::V( a, cross, b );
+    if (ratio<0 || ratio>1) return false;
+    ratio2 = e2->Ratio( cross );
+    return !(ratio2<0 || ratio2>1);
 }
 
 // inserts an eEdge into the grid
