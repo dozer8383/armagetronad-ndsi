@@ -1,0 +1,348 @@
+# Armagetron Advanced → Nintendo DSi: handoff
+
+Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
+`ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
+are out of date; this file is current as of commit `3599b87` (2026-12-21).
+
+## 1. The project
+
+- Repo `~/Projects/armagetronad`, branch `nds-port`. Port of Armagetron
+  Advanced (C++, desktop GL + SDL 2) to the **DSi**, built with **BlocksDS
+  2.0.2** (GCC 16.2, `/opt/blocksds/core`, `/opt/wonderful`).
+- DSi mode only: 16 MB of RAM, and WPA2 Wi-Fi, which is needed for online play.
+  Classic DS mode (4 MB) can't run it.
+- **Working now:** boots, menus, first setup (it takes the DSi user name),
+  local games against AIs, both-screen HUD, Wi-Fi, the internet server list,
+  and **joining and playing on real internet servers**. The user has played
+  online with it.
+- **Main open problem: performance.** The user wants **60 fps**; 30 fps is
+  the floor. Drops when many cycles converge make competitive play hard.
+
+## 2. Working with this user (standing preferences)
+
+- One small, verifiable task per turn. Then a short plain-text report: what
+  changed, what was measured or verified, what's left. Suggest the next task
+  and wait for "go ahead".
+- Plain text in the terminal; no heavy markdown. No filler.
+- Report measured facts (fps, ms, polygon counts). Correct any earlier wrong
+  claim explicitly in the next report.
+- Function before looks, but keep authenticity where it's cheap.
+  - Visual cuts are OK if listed (ROADMAP "Cut or changed").
+  - Visual tweaks the user asks for become config settings with a DS default.
+- Controls: keep rebindable controls and allow several buttons per action.
+  The user mashes several buttons bound to the same turn for fast 180s.
+  Menus show DS button names.
+- Screen layout the user chose:
+  - Top screen: the 3D view plus anything toggleable: player list on Select,
+    small "Scores" label, centre messages, names, tutorial hints.
+  - Bottom screen, upper half: always-on meters (speed, rubber, brakes),
+    enemies/friends alive, fastest player.
+  - Bottom screen, lower half: debug log.
+  - "Scores" to this user means the **player list on Select**.
+- Ask before shared-machine changes (toolchain upgrades). Never commit the
+  console dumps.
+- Commit identity: `git -c user.name=jackm -c user.email=jackm@localhost commit`.
+  Delete screenshots and logs from `ds-port/game/` before committing.
+- Keep the PC build compiling after every change:
+  `cd build-host && make -j$(nproc)` must exit 0.
+- `CLAUDE.md` says every directory has an `AGENTS.md` with local
+  instructions; read them when you work in a directory.
+
+## 3. Build
+
+```
+cd ds-port/game
+export BLOCKSDS=/opt/blocksds/core WONDERFUL_TOOLCHAIN=/opt/wonderful
+make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
+```
+
+- Output: `ds-port/game/armagetronad-dsi.nds` (~5 MB) and
+  `build/armagetronad-dsi.elf` (with -g, for gdb and addr2line).
+- `DEBUG=1` links the debug libnds. The user has been testing DEBUG builds.
+- Game data is staged into `ds-port/game/nitrofs` by
+  `ds-port/tools/stage_data.sh`. It runs automatically if the dir is missing.
+  - Textures are converted to .ntx by `ntxconv.py`.
+  - Wheels are regenerated with 6 segments by `lowpoly_wheels.py`.
+  - Delete `nitrofs/` to restage after changing models, textures or config.
+- Cross-built deps (libxml2, protobuf 3.21.12 without abseil):
+  `ds-port/tools/build_deps.sh`. Generated protobuf sources come from
+  `ds-port/tools/genproto.sh`.
+- The Makefile builds the game `-Os` Thumb. Simulation hot files are built
+  `-O2 -marm` (`HOT_SOURCES`, about +170 KB; the gain was within noise).
+- Host build: `build-host/` (autotools; already configured).
+- Python edit helper: `ds-probe/dsport.py` `edit(path, [(old, new), ...])`.
+  It does exact-once replacement; paths are relative to `src/` or absolute.
+
+## 4. Test environment (melonDS) – NEEDS RECREATING
+
+- melonDS from git: `~/tools/melonDS-git/build/melonDS`. Release 1.1 hangs
+  on DSi SD writes, so don't use it.
+- The user's DSi dumps are in `~/.local/share/melonDS-dsi/`:
+  `NDS_Bios7i.bin`, `NDS_Bios9i.bin`, `dsifirmware.bin`, `dsi_nand.bin`.
+  Personal data; never copy them into the repo.
+- **The scratch dir was pruned on 2026-12-21 20:49.** The melonDS config
+  (`~/.hermes/cache/scratch/melon-cfg/melonDS/melonDS.toml`), the SD image
+  `melon-dsi-sd.img` and its `.bak` are gone. `ds-port/tools/melonrun.py`
+  still points there (`MELON_CFG`, `MELON_SD` environment overrides). Put
+  the new setup somewhere persistent, outside the repo, e.g.
+  `~/.local/share/melonDS-dsi/cfg` and `.../sd.img`, and set the env vars
+  or the defaults in melonrun.py.
+- Recreate melonDS.toml. Run melonDS once to get a default file, then set:
+  - `[Emu] ConsoleType = 1`.
+  - `[DSi] BIOS9Path, BIOS7Path, FirmwarePath, NANDPath` to the dumps.
+    Leave `ExternalBIOSEnable = false`.
+  - `[DSi.SD] Enable = true, ImagePath = <img>, ImageSize = 0,
+    FolderSync = false, ReadOnly = false`. Without an SD the ROM resets into
+    the DSi menu.
+  - `[Instance0.Gdb] Enabled = true`. ARM9 port 3333, `BreakOnStartup =
+    false` (ARM7 port 3334).
+  - `[Instance0.Keyboard]` in Qt key codes, as melonrun.py's macros expect:
+
+    | DS button | Qt code | Key |
+    |---|---|---|
+    | A | 88 | x |
+    | B | 90 | z |
+    | Y | 65 | a (not used by melonrun; Y mapping unverified) |
+    | L | 81 | q |
+    | R | 87 | w |
+    | Select | 16777219 | BackSpace |
+    | Start | 16777220 | Return |
+    | Left | 16777234 | arrow |
+    | Up | 16777235 | arrow |
+    | Right | 16777236 | arrow |
+    | Down | 16777237 | arrow |
+
+  - Keep a copy of the finished toml. melonDS sometimes rewrites it with
+    defaults after a crash. The tell is the "MAC: 00:09:BF:11:22:33" line in
+    melon.log, or the melonDS splash instead of the game.
+- SD image: `mkfatimg <dir-with-a-file> <img> 65536 4096`, then copy it to
+  `<img>.bak`. melonrun.py restores the image from the .bak before every run,
+  so each run starts fresh. The game creates `sd:/data/armagetronad` itself,
+  so a blank image works. Every run then begins with language selection and
+  first setup, which the `setup` macro handles.
+- melonDS's DSi-mode Wi-Fi only offers the open AP "melonAP" (slirp NAT;
+  real internet works). The dump has 0 saved APs, so the port falls back to
+  scanning for melonAP (see section 6).
+
+### Tools (all in ds-port/tools)
+
+- `melonrun.py [--cfg "SETTING v;SETTING v"] STEP...` runs melonDS under
+  Xvfb with Wayland unset and `QT_QPA_PLATFORM=xcb`.
+  - Steps: `boot` (7 s), `setup` (language and first setup), `nav-local`
+    (into a local game), `nav-multi` + `key:x` (internet server browser;
+    wait ~18 s for pings), `join-first`, `key:NAME[:HOLD]`, `sleep:S`,
+    `shot:NAME`.
+  - `shot:NAME` writes NAME.png, NAME-top.png and NAME-bottom.png (256x192)
+    in `ds-port/game`.
+  - `--cfg` writes autoexec.cfg onto the SD image.
+  - It moves the pointer onto the window before keys (no window manager, so
+    focus follows the pointer; without it keys are silently ignored).
+- `xinput.py`: XTEST keys and mouse, used by melonrun.
+- `gdbsample.py ELF [N] [RUN_S]`: sampling profiler.
+  - Speaks the GDB remote protocol to melonDS directly; about 4 samples/s.
+  - Reports self time (pc), callers (lr) and stack-scan inclusive counts
+    (noisy).
+  - Samples go to `gdbsample.txt`; `gdbsample.py ELF report` re-reports.
+  - Start the game in the background first. Use the terminal tool's
+    background mode, not `nohup`, which the harness rejects.
+- One-off backtraces: `gdb -batch -ex 'target remote localhost:3333' -ex bt
+  -ex detach build/armagetronad-dsi.elf`.
+  - gdb killed by a timeout leaves melonDS halted, and its stub stops
+    answering.
+  - Then `pkill -9 -x melonDS; pkill -9 -x Xvfb` and restart. A plain
+    pkill doesn't kill a halted melonDS.
+  - Never `pkill -f melonDS`: it matches the calling shell and kills it.
+- Reading screenshots: crop the bottom-screen status row with
+  `magick X-bottom.png -crop 256x11+0+89 +repage -scale 300%`. Use the log
+  area `256x101+0+89` for printf diagnostics.
+- Debug output that scrolls off the 10-line log: write it to a file on the
+  SD image and read it with `mtype -i <img> ::/file`.
+
+### Benchmarks
+
+- Repeatable heavy load: a local game with 10 AIs:
+  `melonrun.py --cfg "SP_NUM_AIS 10;SP_AUTO_AIS 0;SP_MIN_PLAYERS 11" boot
+  setup nav-local sleep:8 shot:q0 sleep:12 shot:q1`.
+- q0 is the start of the round; q1, about 20 s in, is the busy converging
+  phase the user complains about. Single-player games read the `SP_*`
+  settings, not `NUM_AIS`.
+- Online: the browser reorders as pings arrive, so a fixed number of Down
+  presses lands on random servers. Sumobar needs a map download, which
+  fails (see section 7).
+
+## 5. Status row and profiler (bottom screen, above the log)
+
+- Format: `F fps P p|nN sS dD wW oO [wifi tag]`.
+  - Frames shown last second, polygons sent in the last frame.
+  - Then ms per frame: network, simulation, draw (scene submission), wait
+    (swap pacing) and other.
+- Instruments are in `src/render/rNDSProfile.h`.
+  - `NDS_PROFILE(bucket)`: nested time is subtracted from the parent.
+    Simulation sub-buckets: walls copy, cycles, AI, camera, sensor ray
+    casts, Move, FindCurrentFace, PassEdge. They are summed into "s"; printf
+    them in `SDL_GL_SwapWindow` (rNDSSDL.cpp) when needed.
+  - `NDS_POLYS(bucket)`: polygons per category (floor, rim, cycles, trails,
+    names).
+- Leave per-second printf diagnostics out of commits; they flood the
+  user's log.
+
+## 6. Architecture of the port (where things are)
+
+| Area | Files |
+|---|---|
+| Renderer | `src/render/rNDSRender.cpp` (rRenderer backend: packed GXFIFO display lists, world scale, software projection matrix stack), `rNDSGLCompat.h` (desktop-GL calls), `rNDSTexture.cpp` (.ntx), `rNDSFont.cpp` (5x9 bitmap font behind FTGL's interface) |
+| SDL stand-in | `src/render/rNDSSDL.cpp`: input, timer 2 clock (fixed-point µs/ms conversions), swap with pacing, status row |
+| Startup, crashes | `ds-port/src/nds_main.cpp` (startup, user dir, terminate handler), `nds_crash.cpp` / `nds_crash_s.s` (DSi-mode exception handler) |
+| Bottom screen | `ds-port/src/nds_bottom.cpp` (8 bpp bitmap, log, flush once per frame), `nds_hud.cpp` (meters, enemies/friends, fastest); fed by `cCockpit::RenderNDS` in `src/tron/cockpit/cCockpit.cpp` |
+| Wi-Fi | `ds-port/src/nds_net.cpp` |
+| Small compat | `ds-port/src/nds_posix.c`, `nds_pthread.c`; `ds-port/include/nds_mutex.h` (force-included no-op std::mutex) |
+| Config | `ds-port/include/aa_config.h` |
+| DS key bindings | `ds-port/config/` |
+
+Wi-Fi (`nds_net.cpp`):
+- DSi mode, `INIT_ONLY | WIFI_ATTEMPT_DSI_MODE`, then `Wifi_AutoConnect` to
+  the APs saved in the console's settings.
+- Falls back to scanning for melonAP; state shows on the status row.
+- On real hardware the user must set up Wi-Fi in DSi System Settings. An
+  in-game AP picker with a WPA2 key entry is a possible later task.
+
+Networking fixes in shared code (`src/network/nSocket.cpp`):
+- lwIP returns `ai_addrlen` 28 and socket type 0. IPv4 lengths are clamped;
+  type 0 counts as UDP.
+- The DNS result loop now advances `ai_next`; before, it could spin forever.
+
+No threads:
+- `tBackgroundProcess.h` runs "background" work inline on the DS.
+- `tBackgroundSyncEvent` Enter/Leave are no-ops on the DS (`tRecorder.cpp`).
+
+## 7. Performance: where it stands (melonDS, 10 AIs, DEBUG build)
+
+Done so far (commits in order):
+
+| Commit | Change | Effect |
+|---|---|---|
+| f5b1e57 | profiler | |
+| 1a5169d | display lists always on (USE_DISPLAYLISTS was off except on NVIDIA) | draw 26 → 6 ms with 1 AI |
+| 43145b4 | 6-segment wheels; skip cycles behind the camera | cycles were 60–75% of polygons; 180 → 112 per cycle |
+| 1fe93a2 | no vblank wait after the swap; wait only if no vblank since the last swap | 15 → 23 fps |
+| 3599b87 | simulation speedups (below) | busy 9–11 → 16–19 fps; sim 63–79 → 33–41 ms |
+
+3599b87 in detail:
+- tCoord operators forced inline (`TCOORD_INLINE`), sqrtf.
+- No 64-bit divisions in clock conversions.
+- Log flushed once per frame instead of per printf piece.
+- Bounding-box prefilter for not-yet-inserted walls in `eGameObject::Move`.
+- Skew animation ray casts only for cycles near the camera.
+- Fixed the camera culling test: it used the cross product.
+
+Current numbers:
+- Start of a round: ~31 fps.
+- Busy converging phase: 16–19 fps. Per frame: sim 33–41, draw 9–16,
+  wait 0, other 4–5 ms.
+- A 60 fps frame is 16.7 ms, so simulation needs to drop several times over.
+
+What the simulation time is (measured):
+- `eSensor::detect` ray casts. Each walks the grid through
+  `eGameObject::Move`, about 0.35 ms per cast (soft-float: ~4–5 divisions
+  per face edge in the "best way out" loop, `eHalfEdge::Ratio`,
+  `IntersectWithCareless`, `se_EstimatedRangeOfMult`).
+- 70–130 casts per frame with 10 AIs:
+  - AI vision: `gAISensor` in `src/tron/gAIBase.cpp`, ~50 per frame. Local
+    games only; online the server runs the AIs.
+  - Wall acceleration: 2 per cycle per step
+    (`gCycleMovement::CalculateAcceleration`).
+  - Rubber lookahead: 1 per cycle per step
+    (`gCycleMovement::GetMaxSpaceAhead`).
+  - Camera bounds: `eCamera::Bound`.
+- AI thinking itself is 0–3 ms.
+
+Recommended next tasks, in order:
+1. **Cheaper grid walk** (`eGameObject::Move`, the face-exit loop).
+   - Remove divisions: compare cross-product signs and scale instead of
+     ratios, and compute ratios only for the chosen exit edge.
+   - Results must stay identical; gameplay/netcode depends on them.
+     Validate by logging positions/hits for a fixed scenario before and
+     after.
+   - Benefits everything, online too.
+2. **Online slowdown.** The user saw ~1 fps with 10 players on the
+   retrocycles "Deathmatch" server; 10 local AIs run at 16–19.
+   - Join a busy server and read the status row: is it n (sn_Receive:
+     message handling, protobuf, ~16–54 ms seen before), s, or d (trails of
+     11 players, ~3,000+ polygons before the latest cuts)?
+   - Also check VRAM: "texture upload failed (128x128, VRAM full?)" appears
+     online.
+3. **AI vision** offline: fewer or shorter rays for AIs far from the
+   player, or less frequent thinking.
+4. **Trail polygons** on busy servers: distance/behind-camera culling per
+   wall segment.
+   - Wall display lists are per cycle: `gCycleWallsDisplayListManager`
+     (gCycle.cpp) and `gNetPlayerWall::RenderList` (gWall.cpp).
+   - Long walls are split into ≤12 texture repeats for t16 range
+     (`sg_ndsMaxWallRepeats`). Lines don't need that split.
+5. Release build: non-debug libnds, then measure again. The user tests
+   DEBUG builds.
+6. Then fixed point or hot code in ITCM if still short.
+
+## 8. Other open items
+
+- Map download fails on the DS. Servers with custom maps (Sumobar) need
+  resource.armagetronad.net (HTTP); the log shows "Can't download". The
+  game's downloader has no DS path. `tResourceManager` (used from
+  `src/tron/gParser.cpp` / `gStuff.cpp`) is where to start.
+- Server browser layout is cramped. The user deferred it: "Layout later".
+  Treat it like the player list (`src/engine/eNDSScoreTable.h`): pixel
+  columns, 11 px rows, clipped names.
+- Sound: none yet. The plan is maxmod (ROADMAP phase 5).
+- Software keyboard for names and chat: none yet.
+- Real hardware test: never done. Planned via Unlaunch/TWiLight on the
+  user's DSi.
+- Texture matrix ignored (TEXGEN_OFF); cycles unlit. Both are in ROADMAP
+  "Cut or changed".
+
+## 9. Gotchas collected the hard way
+
+- `tCoord operator*(tCoord)` is the **cross** product; the dot product is
+  `eCoord::F`.
+- DS vertices are 4.12 fixed point, ±8. Hence the world scale on the
+  projection, and text drawn as pixels/128 under a ×128 matrix.
+- The hardware projection matrix stack has **one** entry; the port keeps
+  its own in software.
+  - Symptom of overflow: geometry pops in and out with what else is on
+    screen.
+  - The status row used to count GXSTAT bit 15 for this.
+- The DS depth test is always "less". Translucent polygons need a different
+  POLY_ID; the port uses `glFlush(GL_TRANS_MANUALSORT)`.
+- `glInit()` resets DISP3DCNT: re-enable texture and blend after it.
+- Timer 3 belongs to dswifi, timers 0/1 to cpuStartTiming; the game clock
+  is timer 2.
+- In DSi mode the BIOS exception vectors loop forever, so crashes look like
+  hangs. The port installs its own handler (nds_crash).
+- PersonalData (DSi user name) is empty during static initialisation; read
+  it in main or later.
+- `grep -c` exits 1 on zero matches, which makes a clean build look failed;
+  read make's own exit code.
+- execute_code kernels restart and lose Python helpers; re-import
+  `ds-probe/dsport.py`.
+- Background shell processes: use the terminal tool's background mode.
+- Untracked files under `ds-probe/` (probe.py, results, ...) are the old
+  feasibility probe. Not part of the game build; leave them alone.
+
+## 10. Recent history (newest first)
+
+```
+3599b87 simulation speedups and profiling tools
+1fe93a2 don't wait for the vblank after the swap
+43145b4 fewer cycle polygons (6-segment wheels, skip cycles behind the camera)
+1a5169d display lists always on
+f5b1e57 frame-time profiler on the status row
+5735e56 internet server list works (DNS result fixes, no-thread sync events)
+a759be0 Wi-Fi bring-up (DSi mode, background connect)
+b8e8d9d player and team list laid out for the 256x192 screen
+7dbd0b7 top-screen HUD cleanup; player status and fastest on the bottom screen
+9a95949 speed, rubber and brake meters on the bottom screen
+ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
+452a599 software projection matrix stack
+```
+
+The last thing the user was offered and hadn't answered: "cheaper grid walk"
+(section 7, task 1).
