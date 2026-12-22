@@ -1,0 +1,56 @@
+#!/bin/bash
+# Repeatable online benchmark: a dedicated server on this PC with 11 AIs, joined
+# by the ROM in melonDS over the real network protocol.
+#
+#   onlinebench.sh ROM NAME [SECONDS]    default 80 s after joining
+#
+# Writes NAME.txt (profile log, see profstat.py) and NAME-*.png to $OUT
+# (default: the current directory) and prints the summary. The player drives
+# straight ahead, dies and watches the rest of each round.
+# LAG=MS adds that much ping (plus a third of it as jitter), EXTRA='A 1;B 2'
+# adds server settings (e.g. EXTRA='SP_WALLS_LENGTH -1' for endless walls).
+# The server binary comes from replaytest.sh (run its "base" once).
+set -e
+TOOLS=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$TOOLS/../.." && pwd)
+WORK=$ROOT/build/replaytest
+DATA=$ROOT/ds-port/game/nitrofs
+ROM=$(realpath "$1"); NAME=$2; SECS=${3:-80}; OUT=$(realpath "${OUT:-.}")
+PORT=${PORT:-4601}
+SD=${MELON_SD:-$HOME/.local/share/melonDS-dsi/sd.img}
+
+D=$WORK/online-$PORT; mkdir -p "$D/cfg" "$D/data" "$D/var"
+# (with a single human, the server uses the SP_ settings)
+cat > "$D/cfg/autoexec.cfg" <<E
+SERVER_NAME DSbench
+SERVER_PORT $PORT
+TALK_TO_MASTER 0
+CYCLE_RUBBER 5
+$(for p in "" SP_; do echo "${p}NUM_AIS 11
+${p}MIN_PLAYERS 12
+${p}AUTO_AIS 0
+${p}TEAMS_MAX 16
+${p}TEAM_MAX_PLAYERS 1
+${p}LIMIT_ROUNDS 1000
+${p}LIMIT_SCORE 100000
+${p}LIMIT_TIME 1000"; done)
+$(echo "$EXTRA" | tr ';' '\n')
+E
+"$WORK/bin/base" --datadir "$DATA/data" --configdir "$DATA/config" --userconfigdir "$D/cfg" \
+    --userdatadir "$D/data" --vardir "$D/var" --resourcedir "$WORK/src/build/b/resource" \
+    > "$D/server.log" 2>&1 < /dev/null &
+PIDS=$!
+trap 'kill $PIDS 2>/dev/null' EXIT
+CONNECT=$PORT
+if [ "${LAG:-0}" -gt 0 ]; then
+    CONNECT=$((PORT + 100))
+    python3 "$TOOLS/udplag.py" $CONNECT $PORT "$LAG" & PIDS="$PIDS $!"
+fi
+
+MELON_ROM=$ROM python3 "$TOOLS/melonrun.py" \
+    --cfg "NDS_PROFILE_LOG 1;CUSTOM_SERVER_NAME 10.64.0.1;CLIENT_PORT $CONNECT" \
+    boot setup nav-bookmarks key:x sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
+mcopy -o -i "$SD" ::/data/armagetronad/profile.txt "$OUT/$NAME.txt"
+for s in a b; do mv "$ROOT/ds-port/game/$NAME-$s.png" "$OUT/"; done
+rm -f "$ROOT/ds-port/game/$NAME"-?-{top,bottom}.png
+python3 "$TOOLS/profstat.py" "$OUT/$NAME.txt"

@@ -61,7 +61,7 @@ else
 LIBS		:= -lxml2 -lprotobuf -ldswifi9 -lmm9 -lnds9
 endif
 LIBDIRS		:= $(DEPS)/libxml2-arm9 $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/maxmod
-LDFLAGS		:= -L$(DEPS)/protobuf-arm9
+LDFLAGS		:= -L$(DEPS)/protobuf-arm9 -Wl,--wrap=sqrtf
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
@@ -73,6 +73,21 @@ HOT_SOURCES	:= engine/eGameObject.cpp engine/eGrid.cpp engine/eSensor.cpp \
 HOT_OBJS	:= $(addprefix $(BUILDDIR)/,$(addsuffix .o,$(addprefix $(ROOT)/src/,$(HOT_SOURCES))))
 $(HOT_OBJS): CXXFLAGS += -O2 -marm
 $(HOT_OBJS): Makefile
+
+# The soft-float routines (libgcc) run in ITCM instead of from main RAM through
+# the cache: about 40% of the CPU time is spent in them. Copies with the code
+# section renamed; the linker prefers them to the ones in the library.
+SOFTFLOAT	:= _arm_addsubsf3 _arm_muldivsf3 _arm_cmpsf2 _arm_unordsf2 _arm_fixsfsi \
+		   _arm_fixunssfsi _arm_addsubdf3 _arm_muldivdf3 _arm_cmpdf2 _arm_truncdfsf2 \
+		   _arm_fixdfsi _divsi3 _udivsi3
+SOFTFLOAT_OBJS	:= $(addprefix $(BUILDDIR)/softfloat/,$(addsuffix .o,$(SOFTFLOAT)))
+OBJS		+= $(SOFTFLOAT_OBJS)
+$(ELF): $(SOFTFLOAT_OBJS)
+$(SOFTFLOAT_OBJS): Makefile
+	@echo "  ITCM    $(notdir $@)"
+	@mkdir -p $(@D)
+	$(V)cd $(@D) && $(PREFIX)ar x $$($(CC) $(ARCH) -print-libgcc-file-name) $(@F)
+	$(V)$(PREFIX)objcopy --rename-section .text=.itcm.text $@ && touch $@
 
 # stage the data if missing; rebuild the ROM when staged files change
 $(NITROFSDIR):

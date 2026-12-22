@@ -3,7 +3,9 @@
  * NDS_PROFILE( NDS_PROF_xxx ) times the rest of the enclosing scope into a
  * bucket; nested scopes are subtracted from their parents, so buckets don't
  * overlap. The swap (rNDSSDL.cpp) shows the per-frame averages of the last
- * second on the status row. Compiles to nothing off the DS.
+ * second on the status row; NDS_PROFILE_LOG 1 also appends all buckets to
+ * profile.txt in the user directory (read it with ds-port/tools/profstat.py).
+ * Compiles to nothing off the DS.
  */
 #ifndef NDS_PROF_H
 #define NDS_PROF_H
@@ -33,6 +35,7 @@ unsigned long long NDS_GetMicroseconds( void ); // rNDSSDL.cpp
 struct ndsProfState
 {
     unsigned total[NDS_PROF_COUNT]; // microseconds this period
+    unsigned count[NDS_PROF_COUNT]; // number of scopes this period
     unsigned child;                 // time of nested scopes of the current one
 };
 extern ndsProfState nds_prof;
@@ -49,6 +52,7 @@ public:
     {
         unsigned elapsed = unsigned( NDS_GetMicroseconds() ) - start_;
         nds_prof.total[bucket_] += elapsed - nds_prof.child;
+        ++nds_prof.count[bucket_];
         nds_prof.child = parentChild_ + elapsed;
     }
 private:

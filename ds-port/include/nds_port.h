@@ -31,6 +31,9 @@ void nds_Status( const char * text );
 /* Prints a progress line with the time since startup and the free heap. */
 void nds_Checkpoint( char const * what );
 
+/* Free heap in bytes (walks the heap: not every frame). */
+unsigned nds_FreeHeap( void );
+
 #ifdef __cplusplus
 }
 #endif

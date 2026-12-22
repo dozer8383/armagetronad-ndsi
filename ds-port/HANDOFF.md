@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "cheaper grid walk" commit
+are out of date; this file is current as of the "soft-float in ITCM" commit
 (2026-12-21).
 
 ## 1. The project
@@ -16,8 +16,8 @@ are out of date; this file is current as of the "cheaper grid walk" commit
   local games against AIs, both-screen HUD, Wi-Fi, the internet server list,
   and **joining and playing on real internet servers**. The user has played
   online with it.
-- **Main open problem: performance.** The user wants **60 fps**; 30 fps is
-  the floor. Drops when many cycles converge make competitive play hard.
+- **Main open problem: performance, online play first** (the user's priority
+  since 2026-12-21). The user wants **60 fps**; 30 fps is the floor. Drops when many cycles converge make competitive play hard.
 
 ## 2. Working with this user (standing preferences)
 
@@ -164,14 +164,22 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 
 ### Benchmarks
 
-- Repeatable heavy load: a local game with 10 AIs:
-  `melonrun.py --cfg "SP_NUM_AIS 10;SP_AUTO_AIS 0;SP_MIN_PLAYERS 11" boot
-  setup nav-local sleep:8 shot:q0 sleep:12 shot:q1`.
-- q0 is the start of the round; q1, about 20 s in, is a busy phase. Two
-  shots miss the worst seconds, and rounds differ from run to run: to compare
-  builds, append the profiler buckets and call counts to a file on the SD
-  each second (fopen "a", fclose) and compare time per call. Single-player games read the `SP_*`
-  settings, not `NUM_AIS`.
+- **Online: `onlinebench.sh ROM NAME [SECONDS]`** (the one that matters). Runs
+  a dedicated server on the PC with 11 AIs and joins it in melonDS over the
+  real protocol. `LAG=150` adds ping, `EXTRA='SP_WALLS_LENGTH -1'` server
+  settings (with one human the server uses the `SP_*` ones). Needs the server
+  binary from one `replaytest.sh base` run.
+- Local: `melonrun.py --cfg "NDS_PROFILE_LOG 1;SP_NUM_AIS 10;SP_AUTO_AIS 0;
+  SP_MIN_PLAYERS 11" boot setup nav-local sleep:80`.
+- `NDS_PROFILE_LOG 1` appends all profiler buckets to profile.txt in the user
+  directory each second (also works on a console); `profstat.py FILE...`
+  summarises it: average, busiest quarter, freezes, free heap.
+- Rounds differ from run to run: do two runs per build, compare busiest
+  quarters and time per Move call. Runs can go in parallel with separate
+  `MELON_CFG`, `MELON_SD` (and NAND copy) and `PORT`.
+- melonDS has no cache simulation: code in main RAM always costs 3 cycles,
+  ITCM 1. Gains from moving code to ITCM are estimates until measured on a
+  console.
 - Online: the browser reorders as pings arrive, so a fixed number of Down
   presses lands on random servers. Sumobar needs a map download, which
   fails (see section 7).
@@ -233,6 +241,7 @@ Done so far (commits in order):
 | 1fe93a2 | no vblank wait after the swap; wait only if no vblank since the last swap | 15 → 23 fps |
 | 3599b87 | simulation speedups (below) | busy 9–11 → 16–19 fps; sim 63–79 → 33–41 ms |
 | grid walk | cheaper `eGameObject::Move` (below) | busy 11 → 17 fps, worst second 5 → 12; sim 87 → 33 ms |
+| ITCM | soft-float routines in ITCM, sqrtf on the hardware unit (below) | online 24 → 29 fps, busiest quarter 15 → 20; local 22 → 27, 12 → 17 |
 
 3599b87 in detail:
 - tCoord operators forced inline (`TCOORD_INLINE`), sqrtf.
@@ -242,6 +251,12 @@ Done so far (commits in order):
 - Skew animation ray casts only for cycles near the camera.
 - Fixed the camera culling test: it used the cross product.
 
+Soft-float in ITCM in detail:
+- The Makefile extracts 13 libgcc objects and renames their code section
+  (`SOFTFLOAT`); 8.7 of 32 KB ITCM used. Same code, same results.
+- `ds-port/src/nds_sqrtf.itcm.c` replaces sqrtf (`--wrap=sqrtf`; the library's
+  went through the software double sqrt): 9.2 → 1.1 µs, same results.
+
 Grid walk in detail (results bit for bit the same, replaytest.sh):
 - `eStraightExit` (eGameObject.cpp) picks the exit edge from the sides the
   face's corners are on and only calculates that edge's crossing; near
@@ -250,12 +265,22 @@ Grid walk in detail (results bit for bit the same, replaytest.sh):
 - No temporary points/edges allocated per Move; early outs in
   `tRectangle::Clip`, `eFace::IsInside` and `Insideness`.
 
-Current numbers (seconds with 60+ ray casts per frame, 10 AIs):
-- 12–21 fps, average 17. Per frame: sim 33 (worst 48), draw 22, other 5–7 ms.
-- Per `Move` call: 159 µs + 34 µs FindCurrentFace (before: 388 + 50).
-- Profile (gdbsample, 400 samples): ~40% of all time is inside the soft-float
-  routines (`__aeabi_fadd` 15%, `fmul` 8%, ...).
-- A 60 fps frame is 16.7 ms: simulation and drawing both need to shrink.
+Current numbers (melonDS, DEBUG build, ms per frame):
+
+| | fps | net | sim | draw | other |
+|---|---|---|---|---|---|
+| online, 11 AIs, average | 29 | 1.5 | 10 | 15 | 7 |
+| online, busiest quarter | 20 | 5 | 14 | 18 | 13 |
+| local, 10 AIs, average | 27 | 0 | 16 | 16 | 5 |
+| local, busiest quarter | 17 | 0 | 29 | 23 | 6 |
+
+- Every online round starts with a freeze of 0.6–0.8 s (up to 1 s with ping):
+  all cycles are recreated and gCycleVisuals::LoadTextures expands, tints and
+  uploads body and wheel textures for each (~16% of the profile's samples).
+- The ~1 fps the user saw with 10 players on a real server is **not
+  reproduced**: 150 ms ping and endless walls stay at 12–14 fps in the slowest
+  second. A profile.txt from such a server would show what it is.
+- Free heap online settles at ~8.4 MB (4 minutes watched), no leak.
 
 What the simulation time is (measured):
 - `eSensor::detect` ray casts. Each walks the grid through
@@ -272,16 +297,17 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
-1. **Soft-float routines into ITCM.** `__aeabi_fadd/fmul/fdiv/fcmp*` run from
-   main RAM through the 8 KB cache; ITCM has ~29 KB free (2.9 of 32 KB used).
-   Same code, so same results; helps simulation and drawing, online too.
-2. **Online slowdown.** The user saw ~1 fps with 10 players on the
-   retrocycles "Deathmatch" server; 10 local AIs run at 16–19.
-   - Join a busy server and read the status row: is it n (sn_Receive:
-     message handling, protobuf, ~16–54 ms seen before), s, or d (trails of
-     11 players, ~3,000+ polygons before the latest cuts)?
-   - Also check VRAM: "texture upload failed (128x128, VRAM full?)" appears
-     online.
+1. **Cycle textures** (most of the freeze at each round start: ~42 ms per
+   cycle, measured). Each cycle gets its own tinted direct-colour body (32 KB)
+   and wheel (8 KB); body uploads start failing at the 6th to 9th cycle (VRAM
+   full, no message from this path), those cycles are drawn untextured.
+   - Both .ntx files are A5I3: a texel byte is alpha << 3 | index. The same
+     bytes read as a 256-colour texture need only a 256-entry palette per
+     cycle, entry = tint( palette[index], alpha ), same picture as now. So: one
+     shared upload of the texels, 512 bytes of palette VRAM per cycle (bank E
+     has 64 KB), no per-pixel work.
+2. **Drawing** is the biggest part online: trails and names (polygons per
+   category with `NDS_POLYS`), then the renderer's float to fixed conversions.
 3. **AI vision** offline: fewer or shorter rays for AIs far from the
    player, or less frequent thinking.
 4. **Trail polygons** on busy servers: distance/behind-camera culling per
@@ -341,7 +367,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  cheaper grid walk, replaytest.sh, persistent test setup
+(this)  soft-float in ITCM, onlinebench.sh, NDS_PROFILE_LOG
+f594c6a cheaper grid walk, replaytest.sh, persistent test setup
 3599b87 simulation speedups and profiling tools
 1fe93a2 don't wait for the vblank after the swap
 43145b4 fewer cycle polygons (6-segment wheels, skip cycles behind the camera)
@@ -356,5 +383,4 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 452a599 software projection matrix stack
 ```
 
-The next task offered to the user: soft-float routines into ITCM (section 7,
-task 1).
+The next task offered to the user: cycle textures (section 7, task 1).

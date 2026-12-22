@@ -152,6 +152,11 @@ void nds_Status( char const * text )
     nds_BottomText( 0, y, NDS_COLOR_DIM, text );
 }
 
+unsigned nds_FreeHeap( void )
+{
+    return (unsigned)FreeHeap();
+}
+
 void nds_Checkpoint( char const * what )
 {
     unsigned ms = (unsigned)( NDS_GetMicroseconds() / 1000 );

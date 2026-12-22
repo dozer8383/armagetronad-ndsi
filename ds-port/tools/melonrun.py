@@ -50,6 +50,8 @@ MACROS = {
     # title menu -> local game against the AI
     'nav-local': ['key:x', 'sleep:1.5', 'key:Down', 'sleep:0.4', 'key:Down', 'sleep:0.4',
                   'key:x', 'sleep:1.5'],
+    # title menu -> Multiplayer -> Server Bookmarks (has CUSTOM_SERVER_NAME from --cfg)
+    'nav-bookmarks': ['nav-multi'] + ['key:Down', 'sleep:0.5'] * 4 + ['key:x', 'sleep:2'],
     # server browser (after nav-multi + A, wait for pings) -> first server
     'join-first': ['key:Down', 'sleep:0.5', 'key:x'],
 }

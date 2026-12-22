@@ -35,6 +35,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_hud.h"
 #include "nds_net.h"
 #include "rNDSProfile.h"
+#include "tConfiguration.h"
 
 ndsProfState nds_prof;
 ndsPolyState nds_polys;
@@ -705,6 +706,31 @@ void SDL_GL_GetDrawableSize( SDL_Window * window, int * w, int * h )
 
 int SDL_GL_SetSwapInterval( int interval ) { return interval == 1 ? 0 : -1; }
 
+static bool sr_ndsProfileLog = false;
+static tSettingItem<bool> sr_ndsProfileLogConf( "NDS_PROFILE_LOG", sr_ndsProfileLog );
+
+// appends the profile of the last period to the log file: totals in
+// microseconds (:number of scopes), see rNDSProfile.h for the buckets
+static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, unsigned other, int polygons )
+{
+    static char const * const names[] = { "net", "sim", "draw", "wait", "walls", "cycles", "ai", "camera",
+                                          "sensor", "move", "findface", "passedge" };
+    static_assert( sizeof( names ) / sizeof( names[0] ) == NDS_PROF_COUNT, "names don't match the buckets" );
+
+    char path[64];
+    snprintf( path, sizeof( path ), "%s/profile.txt", nds_UserDir() );
+    // (closed each time, so nothing is lost when the console is switched off)
+    FILE * f = fopen( path, "a" );
+    if ( !f )
+        return;
+    fprintf( f, "frames %d period %u worst %u polygons %d heap %u other %u", frames, period, worstFrame, polygons,
+             nds_FreeHeap(), other );
+    for ( int i = 0; i < NDS_PROF_COUNT; ++i )
+        fprintf( f, " %s %u:%u", names[i], nds_prof.total[i], nds_prof.count[i] );
+    fputc( '\n', f );
+    fclose( f );
+}
+
 void SDL_GL_SwapWindow( SDL_Window * )
 {
     // polygons/vertices of the frame just submitted (counted before the swap)
@@ -759,6 +785,13 @@ void SDL_GL_SwapWindow( SDL_Window * )
     static uint32_t last = 0;
     static unsigned lastFrameStart = 0;
     ++frames;
+    static unsigned worstFrame = 0, lastFrame = 0;
+    {
+        unsigned frameNow = unsigned( NDS_GetMicroseconds() );
+        if ( frameNow - lastFrame > worstFrame )
+            worstFrame = frameNow - lastFrame;
+        lastFrame = frameNow;
+    }
     uint32_t now = SDL_GetTicks();
     if ( now - last >= 1000 )
     {
@@ -771,18 +804,22 @@ void SDL_GL_SwapWindow( SDL_Window * )
         unsigned * pt = nds_prof.total;
         unsigned simParts = pt[NDS_PROF_SIM_WALLS] + pt[NDS_PROF_SIM_CYCLES] + pt[NDS_PROF_SIM_AI] + pt[NDS_PROF_SIM_CAMERA]
                           + pt[NDS_PROF_SENSOR] + pt[NDS_PROF_MOVE] + pt[NDS_PROF_FINDFACE] + pt[NDS_PROF_PASSEDGE];
-        // (per-part simulation times are in pt[NDS_PROF_SIM_*], pt[NDS_PROF_MOVE] etc.;
-        // printf them here when needed)
+        // (for the parts of the simulation time, see NDS_PROFILE_LOG)
         char line[64];
         snprintf( line, sizeof( line ), "%d fps %d p|n%u s%u d%u w%u o%u %s", frames, sent,
                   nds_prof.total[NDS_PROF_NET] / perFrame, ( nds_prof.total[NDS_PROF_SIM] + simParts ) / perFrame,
                   nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
                   other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
+        if ( sr_ndsProfileLog )
+            sr_ndsLogProfile( frames, period, worstFrame, other, sentSum );
         memset( nds_prof.total, 0, sizeof( nds_prof.total ) );
+        memset( nds_prof.count, 0, sizeof( nds_prof.count ) );
         // polygons per category (rNDSProfile.h); printf them here when needed
         memset( nds_polys.total, 0, sizeof( nds_polys.total ) );
         sentSum = 0;
-        lastFrameStart = frameNow;
+        worstFrame = 0;
+        // (not counting the time for writing the log)
+        lastFrameStart = lastFrame = unsigned( NDS_GetMicroseconds() );
         nds_Status( line );
         frames = 0;
         stackErrors = 0;
