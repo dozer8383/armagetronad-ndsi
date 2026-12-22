@@ -972,6 +972,15 @@ static tList<nWaitForAck> sn_pendingAcks;
 //static eTimer netTimer;
 static nTimeRolling netTime;
 
+#ifdef __NDS__
+// Loading can stop the game for a second. The ack of a message that was under
+// way is only read afterwards and looks like a ping that long; the averagers
+// hardly forget at first, and the game time is wrong by half of it for most of
+// a minute. When the last such pause ended:
+static nTimeRolling sn_ndsPauseEnd;
+static const REAL   sn_ndsPause = .25f; // longer than any normal frame
+#endif
+
 #ifdef NET_DEBUG
 static int acks=0;
 static int max_acks=0;
@@ -1079,7 +1088,12 @@ void nWaitForAck::Ackt(unsigned short id,unsigned short peer){
 
             // calculate and average ping
             REAL thisping=netTime - ack->timeFirstSent;
-            sn_Connections[peer].ping.Add( thisping, 1/(1 + 10 * REAL(ack->timeouts * ack->timeouts * ack->timeouts ) ) );
+            REAL weight = 1/(1 + 10 * REAL(ack->timeouts * ack->timeouts * ack->timeouts ) );
+#ifdef __NDS__
+            if ( ack->timeFirstSent < sn_ndsPauseEnd )
+                weight *= .001f; // only good for as long as there is nothing better
+#endif
+            sn_Connections[peer].ping.Add( thisping, weight );
 
             ack->AckExtraAction();
             delete ack;
@@ -3611,6 +3625,13 @@ void sn_Receive(){
       reentry=true;
     */
 
+#ifdef __NDS__
+    {
+        nTimeRolling now = tSysTimeFloat();
+        if ( now - netTime > sn_ndsPause )
+            sn_ndsPauseEnd = now;
+    }
+#endif
     netTime=tSysTimeFloat();
     //	new_id=0;
     sn_Connections[MAXCLIENTS+1].ping.Reset();

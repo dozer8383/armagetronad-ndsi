@@ -4982,9 +4982,15 @@ void gCycle::RenderName( const eCamera* cam ) {
         DisplayText(0, 0, rCHEIGHT_NORMAL, name, sr_fontCycleLabel, 0, 0);
         rTextField::SetDefaultColor(tColor(1,1,1));
     }
-    static cCockpit cycleCockpit(cCockpit::VIEWPORT_CYCLE);
-    cycleCockpit.SetCycle(*this);
-    cycleCockpit.Render();
+#ifdef __NDS__
+    // parses the whole cockpit file; the standard one has nothing for cycles
+    if ( cCockpit::HasCycleWidgets() )
+#endif
+    {
+        static cCockpit cycleCockpit(cCockpit::VIEWPORT_CYCLE);
+        cycleCockpit.SetCycle(*this);
+        cycleCockpit.Render();
+    }
 
     ProjMatrix();
     glPopMatrix();

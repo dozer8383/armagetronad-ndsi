@@ -10,6 +10,8 @@
 # LAG=MS adds that much ping (plus a third of it as jitter), EXTRA='A 1;B 2'
 # adds server settings (e.g. EXTRA='SP_WALLS_LENGTH -1' for endless walls),
 # CLIENT='A 1;B 2' settings on the DS (e.g. CLIENT='SPARKS 0').
+# TURNS=N first makes the player turn left and right N times, once a second
+# (turns are acknowledged by the server, driving straight sends nothing).
 # The server binary comes from replaytest.sh (run its "base" once).
 set -e
 TOOLS=$(cd "$(dirname "$0")" && pwd)
@@ -42,6 +44,10 @@ E
     > "$D/server.log" 2>&1 < /dev/null &
 PIDS=$!
 trap 'kill $PIDS 2>/dev/null' EXIT
+STEPS=
+for ((i = 0; i < ${TURNS:-0}; i++)); do
+    STEPS="$STEPS key:$([ $((i % 2)) = 0 ] && echo Left || echo Right) sleep:0.9"
+done
 CONNECT=$PORT
 if [ "${LAG:-0}" -gt 0 ]; then
     CONNECT=$((PORT + 100))
@@ -50,7 +56,7 @@ fi
 
 MELON_ROM=$ROM python3 "$TOOLS/melonrun.py" \
     --cfg "NDS_PROFILE_LOG 1;CUSTOM_SERVER_NAME 10.64.0.1;CLIENT_PORT $CONNECT;$CLIENT" \
-    boot setup nav-bookmarks key:x sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
+    boot setup nav-bookmarks key:x $STEPS sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
 mcopy -o -i "$SD" ::/data/armagetronad/profile.txt "$OUT/$NAME.txt"
 for s in a b; do mv "$ROOT/ds-port/game/$NAME-$s.png" "$OUT/"; done
 rm -f "$ROOT/ds-port/game/$NAME"-?-{top,bottom}.png

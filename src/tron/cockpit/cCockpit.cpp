@@ -459,7 +459,14 @@ void cCockpit::ProcessCockpit(void) {
     }
 }
 
+#ifdef __NDS__
+bool cCockpit::m_ndsCycleWidgets = false;
+#endif
+
 void cCockpit::ProcessWidgets(node cur) {
+#ifdef __NDS__
+    m_ndsCycleWidgets = false;
+#endif
     std::map<tString, node> templates;
     for(cur = cur.GetFirstChild(); cur; ++cur) {
         if (cur.IsOfType("text") || cur.IsOfType("comment")) continue;
@@ -467,6 +474,11 @@ void cCockpit::ProcessWidgets(node cur) {
             templates[cur.GetProp("id")] = cur;
             continue;
         }
+#ifdef __NDS__
+        if (cur.GetProp("viewport") == "cycle") {
+            m_ndsCycleWidgets = true;
+        }
+#endif
         switch (m_Type) {
         case VIEWPORT_TOP:
             if(cur.GetProp("viewport") != "top") {
@@ -848,7 +860,13 @@ void cCockpit::AfterRoundProcess() {
 }
 
 static void display_cockpit_lucifer() {
+#ifndef __NDS__
     static cCockpit static_cockpit(cCockpit::VIEWPORT_TOP);
+#else
+    // Parsing the cockpit file takes half a second on a DSi. Do it at startup,
+    // not in the first frame of the first round. (The loop below adjusts it.)
+    static cCockpit * prepared = new cCockpit(cCockpit::VIEWPORT_ALL);
+#endif
 
     sr_ResetRenderState(true);
 
@@ -875,7 +893,12 @@ static void display_cockpit_lucifer() {
 
         cCockpit *player_cockpit;
         if(!(player_cockpit = dynamic_cast<cCockpit *>(player->cockpit.get()))) {
+#ifdef __NDS__
+            player_cockpit = prepared ? prepared : new cCockpit(cCockpit::VIEWPORT_ALL);
+            prepared = 0;
+#else
             player_cockpit = new cCockpit(cCockpit::VIEWPORT_ALL);
+#endif
             player->cockpit = player_cockpit;
             float factor = 4./3. / (static_cast<float>(sr_screenWidth)/static_cast<float>(sr_screenHeight));
             player_cockpit->Readjust(factor * dims.y / dims.x);

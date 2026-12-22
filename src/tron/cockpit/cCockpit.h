@@ -100,6 +100,7 @@ public:
     void Render(); //!< Renders the cockpit
 #ifdef __NDS__
     void RenderNDS(); //!< DS: hands the meters' values to the bottom screen HUD
+    static bool HasCycleWidgets() { return m_ndsCycleWidgets; } //!< DS: does the cockpit file have anything to show above cycles?
 #endif
     static void BeforeRoundProcess(); //!< prepare cockpit before round
     static void AfterRoundProcess();  //!< Clean cockpit after a round
@@ -117,6 +118,9 @@ public:
     ePlayerNetID *GetCurrentOrFocusedPlayer(); //!< If the viewport player has a team, the viewport player, else the currently focused player
 private:
     static cCockpit* _instance; //!< Stores a pointer to the current instance of the cockpit
+#ifdef __NDS__
+    static bool m_ndsCycleWidgets;
+#endif
 
     int m_Cam; //!< The currently active camera
     ePlayer* m_Player; //!< The player the viewport belongs to
