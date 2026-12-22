@@ -64,6 +64,21 @@ void sr_ndsEnableTexturing( bool enable );
 // there is no float math. Uses the current color.
 void sr_ndsLineFixed( int const a[3], int const b[3] );
 
+// Fast path for geometry that changes every frame (see gWall.cpp): vertices in
+// hardware units, no float math.
+struct rNDSVertex
+{
+    short x, y, z;        // 4.12, see sr_ndsVertexFactorFixed()
+    short u, v;           // 12.4 texels, see sr_ndsTextureSize()
+    unsigned short color; // RGB15
+    unsigned char alpha;  // 0..31, the first vertex of a polygon counts
+};
+// 16.16 world coordinate * this >> 32 = hardware coordinate
+int sr_ndsVertexFactorFixed();
+void sr_ndsTextureSize( int & width, int & height ); // of the bound texture
+void sr_ndsDrawLines( rNDSVertex const * vertices, int lines ); // 2 each
+void sr_ndsDrawQuads( rNDSVertex const * vertices, int quads ); // 4 each
+
 // polygons submitted this frame (hardware limit: 2048 polys / 6144 vertices)
 int sr_ndsPolygonCount();
 void sr_ndsResetPolygonCount();

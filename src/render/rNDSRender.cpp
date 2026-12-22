@@ -57,13 +57,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 namespace
 {
 
-struct ndsVertex
-{
-    v16 x, y, z;
-    t16 u, v;
-    rgb color;
-    u8  alpha; // 0..31
-};
+typedef rNDSVertex ndsVertex;
 
 enum Prim { P_NONE, P_LINES, P_TRIS, P_QUADS, P_LINE_STRIP, P_LINE_LOOP,
             P_TRI_STRIP, P_QUAD_STRIP, P_TRI_FAN };
@@ -301,6 +295,26 @@ public:
         va.color = vb.color = color_;
         va.alpha = vb.alpha = alpha_;
         EmitLine( va, vb );
+    }
+
+    // see sr_ndsDrawLines, sr_ndsDrawQuads
+    void DrawPrepared( ndsVertex const * v, int count, bool quads )
+    {
+        End( false );
+        for ( ; count > 0; --count )
+        {
+            if ( quads )
+            {
+                Emit( GL_QUADS, v[0], v[1], v[2], v + 3 );
+                v += 4;
+            }
+            else
+            {
+                EmitLine( v[0], v[1] );
+                v += 2;
+            }
+        }
+        End();
     }
 
     // ---------------- matrices ----------------
@@ -770,6 +784,29 @@ void sr_ndsLineFixed( int const a[3], int const b[3] )
 {
     if ( s_nds )
         s_nds->LineFixed( a, b );
+}
+
+int sr_ndsVertexFactorFixed()
+{
+    return s_vertexFactorFixed;
+}
+
+void sr_ndsTextureSize( int & width, int & height )
+{
+    width = s_texW;
+    height = s_texH;
+}
+
+void sr_ndsDrawLines( rNDSVertex const * vertices, int lines )
+{
+    if ( s_nds )
+        s_nds->DrawPrepared( vertices, lines, false );
+}
+
+void sr_ndsDrawQuads( rNDSVertex const * vertices, int quads )
+{
+    if ( s_nds )
+        s_nds->DrawPrepared( vertices, quads, true );
 }
 
 int sr_ndsPolygonCount()          { return s_polyCount; }

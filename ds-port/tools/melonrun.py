@@ -28,7 +28,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.join(HERE, '..', 'game')
-SCRATCH = os.path.expanduser('~/.hermes/cache/scratch')
 MELON = os.environ.get('MELONDS', os.path.expanduser('~/tools/melonDS-git/build/melonDS'))
 # console dumps, config and SD image: outside the repo and the (pruned) scratch dir
 DSI = os.path.expanduser('~/.local/share/melonDS-dsi')
@@ -108,7 +107,8 @@ def main():
     if os.path.exists(SD + '.bak'):
         subprocess.run(['cp', SD + '.bak', SD], check=True)
     if cfg is not None:
-        path = os.path.join(SCRATCH, 'autoexec.cfg')
+        # (next to the SD image: runs in parallel each have their own)
+        path = SD + '.autoexec.cfg'
         with open(path, 'w') as f:
             f.write(cfg.replace(';', '\n') + '\n')
         # (the backup is a blank image: make the user dir)
@@ -118,7 +118,9 @@ def main():
     env = dict(os.environ, XDG_CONFIG_HOME=CFG, QT_QPA_PLATFORM='xcb')
     env.pop('WAYLAND_DISPLAY', None)
     body = script(args)
-    r = subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 640x480x24', 'bash', '-c', body], env=env)
+    # (xvfb-run -a isn't safe against several starting at once: different first numbers)
+    display = 100 + int(os.environ.get('PORT', '4600')) % 100 * 10
+    r = subprocess.run(['xvfb-run', '-a', '-n', str(display), '-s', '-screen 0 640x480x24', 'bash', '-c', body], env=env)
     sys.exit(r.returncode)
 
 

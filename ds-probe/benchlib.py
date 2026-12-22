@@ -1,0 +1,145 @@
+"""Helpers for DS performance work: exact edits, DS builds, probe builds and
+parallel melonDS benchmarks. Import into an execute_code kernel:
+
+    import sys; sys.path.insert(0, '/home/jackm/Projects/armagetronad/ds-probe')
+    from benchlib import *
+
+R repo, G ROM directory, S scratch (pruned after 24 h), DD melonDS data.
+"""
+import os
+import subprocess
+
+R = '/home/jackm/Projects/armagetronad/'
+G = R + 'ds-port/game'
+S = '/home/jackm/.hermes/cache/scratch/'
+DD = '/home/jackm/.local/share/melonDS-dsi'
+ENV = 'BLOCKSDS=/opt/blocksds/core WONDERFUL_TOOLCHAIN=/opt/wonderful '
+SZ = '/opt/wonderful/toolchain/gcc-arm-none-eabi/bin/arm-none-eabi-'
+
+
+def sh(cmd, timeout=60, cwd=R, n=9000):
+    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout, errors='replace')
+    return (r.stdout + r.stderr)[:n]
+
+
+def edit(path, reps):
+    """exact-once replacements, all or nothing; path relative to the repo"""
+    s = open(R + path).read()
+    for a, b in reps:
+        assert s.count(a) == 1, (path, s.count(a), a[:100])
+        s = s.replace(a, b)
+    open(R + path, 'w').write(s)
+
+
+def dsbuild(out):
+    """DEBUG build of the ROM, copied to the scratch directory"""
+    r = subprocess.run(ENV + 'make DEBUG=1 -j16 > build.log 2>&1', shell=True, cwd=G)
+    assert r.returncode == 0, sh('grep -iE "error|undefined" build.log | head -12', 60, G)
+    sh(f'cp armagetronad-dsi.nds {S}{out}', 60, G)
+    return 'built, compiled files: ' + sh('grep -c CXX build.log', 60, G).strip()
+
+
+PROBE_H = '''#ifndef AA_TRACE
+#define AA_TRACE
+unsigned long long NDS_GetMicroseconds( void );
+struct aa_Acc { const char * n; unsigned us, count, depth; aa_Acc * next; aa_Acc( const char * n_ ); };
+struct aa_Scope { aa_Acc & a; unsigned t; aa_Scope( aa_Acc & a_ ): a( a_ ) { if ( !a.depth++ ) t = NDS_GetMicroseconds(); } ~aa_Scope() { if ( !--a.depth ) { a.us += unsigned( NDS_GetMicroseconds() ) - t; } a.count++; } };
+#define AA_S( name ) static aa_Acc aa_acc_( name ); aa_Scope aa_scope_( aa_acc_ )
+#endif
+#ifndef NDS_PROF_H'''
+
+
+def with_probes(out, extra):
+    """Build a throwaway ROM with AA_S( "name" ) scopes (inclusive time, calls)
+    put in by exact replacements {file: [(old, new)]}; restores the sources.
+    Files need rNDSProfile.h. One AA_S per C++ scope."""
+    files = ['src/render/rNDSProfile.h', 'src/render/rNDSSDL.cpp'] + list(extra)
+    keep = {f: open(R + f).read() for f in dict.fromkeys(files)}
+
+    def tmp(f, reps):
+        s = open(R + f).read()
+        for a, b in reps:
+            assert s.count(a) == 1, (f, s.count(a), a[:90])
+            s = s.replace(a, b)
+        open(R + f, 'w').write(s)
+    try:
+        tmp('src/render/rNDSProfile.h', [('#ifndef NDS_PROF_H', PROBE_H)])
+        tmp('src/render/rNDSSDL.cpp', [
+            ('static bool sr_ndsProfileLog = false;', '''static aa_Acc * aa_first = 0;
+aa_Acc::aa_Acc( const char * n_ ): n( n_ ), us( 0 ), count( 0 ), depth( 0 ), next( aa_first ) { aa_first = this; }
+static bool sr_ndsProfileLog = false;'''),
+            ('        if ( sr_ndsProfileLog )\n', '''        if ( sr_ndsProfileLog )
+        {
+            FILE * f = fopen( "sd:/trace.txt", "a" );
+            if ( f ) { fprintf( f, "frames %d cycles %u", frames, nds_prof.count[NDS_PROF_SIM_CYCLES] ); for ( aa_Acc * a = aa_first; a; a = a->next ) fprintf( f, " %s %u:%u", a->n, a->us, a->count ); fputc( '\\n', f ); fclose( f ); }
+        }
+        for ( aa_Acc * a = aa_first; a; a = a->next ) a->us = a->count = 0;
+        if ( sr_ndsProfileLog )
+''')])
+        for f, reps in extra.items():
+            tmp(f, reps)
+        return dsbuild(out)
+    finally:
+        for f, s in keep.items():
+            open(R + f, 'w').write(s)
+
+
+def envs(n=4):
+    """separate melonDS config + NAND + SD per parallel run"""
+    for i in range(n):
+        e = f'{S}env{i}'
+        os.makedirs(e + '/cfg/melonDS', exist_ok=True)
+        sh(f'cp --reflink=auto {DD}/dsi_nand.bin {e}/nand.bin; cp {DD}/sd.img.bak {e}/sd.img.bak; cp {DD}/sd.img.bak {e}/sd.img')
+        c = open(DD + '/cfg/melonDS.toml.good').read()
+        c = c.replace(DD + '/dsi_nand.bin', e + '/nand.bin').replace(DD + '/sd.img', e + '/sd.img')
+        c = c.replace('[Instance0.Gdb]\nEnabled = true', '[Instance0.Gdb]\nEnabled = false')
+        open(e + '/cfg/melonDS.toml.good', 'w').write(c)
+
+
+def par(cmds, timeout=900):
+    """run up to 4 onl()/loca() commands at once, each in its own env"""
+    ps = []
+    for i, c in enumerate(cmds):
+        e = f'{S}env{i}'
+        env = dict(os.environ, MELON_CFG=e + '/cfg', MELON_SD=e + '/sd.img', PORT=str(4601 + i), OUT=S)
+        ps.append(subprocess.Popen(c, shell=True, cwd=G, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace'))
+    return [p.communicate(timeout=timeout)[0] for p in ps]
+
+
+def onl(rom, name, secs=100, pre=''):
+    """online benchmark command (onlinebench.sh), pre: e.g. "CLIENT='SPARKS 0'" """
+    return f'{pre} timeout {secs + 160} ../tools/onlinebench.sh {S}{rom} {name} {secs}'
+
+
+def loca(rom, name, secs=100, cfg=''):
+    """local game with 10 AIs"""
+    return (f'MELON_ROM={S}{rom} timeout {secs + 100} python3 ../tools/melonrun.py '
+            f'--cfg "NDS_PROFILE_LOG 1;SP_NUM_AIS 10;SP_AUTO_AIS 0;SP_MIN_PLAYERS 11;{cfg}" boot setup nav-local sleep:{secs} shot:{name}; '
+            f'mcopy -o -i $MELON_SD ::/data/armagetronad/profile.txt {S}{name}.txt; mv {name}.png {S}; rm -f {name}-*.png')
+
+
+def stat(*names):
+    return sh(f'python3 {R}ds-port/tools/profstat.py ' + ' '.join(n + '.txt' for n in names) + ' | grep -v heap', 60, S, 14000)
+
+
+def trace(i):
+    """probe times of run i (gameplay seconds)"""
+    rows = []
+    for l in sh(f'mtype -i {S}env{i}/sd.img ::/trace.txt', 60, R, 1000000).splitlines():
+        w = l.split()
+        if len(w) < 6 or w[0] != 'frames':
+            continue
+        d = {k: tuple(map(int, (v + ':0').split(':')[:2])) for k, v in zip(w[::2], w[1::2])}
+        if d['cycles'][0] > 0:
+            rows.append(d)
+    return rows
+
+
+def tshow(rows, frac=1.0):
+    rows = sorted(rows, key=lambda d: d['frames'][0])[:max(1, int(len(rows) * frac))]
+    f = sum(d['frames'][0] for d in rows)
+    keys = list(dict.fromkeys(k for r in rows for k in r if k not in ('frames', 'cycles')))
+    print(f'{len(rows)} s, {f / len(rows):.1f} fps')
+    for k in keys:
+        us, c = (sum(d.get(k, (0, 0))[j] for d in rows) for j in (0, 1))
+        print(f'    {k:14} {us / 1000 / f:6.2f} ms/frame  {c / f:6.1f} calls/frame  {us / max(1, c):7.1f} us each')

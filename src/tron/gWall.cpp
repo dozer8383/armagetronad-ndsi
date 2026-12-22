@@ -54,6 +54,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #pragma GCC diagnostic ignored "-Wpedantic"
 
 #include "gWall.pb.h"
+#ifdef __NDS__
+#include "rNDSRender.h"
+#endif
 
 #pragma GCC diagnostic pop
 
@@ -893,7 +896,7 @@ void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode ){
     // clear list if walls are vanishing
     // or if the wall end was reached
     // or this is the cycle's first wall
-    if ( gWallRenderMode_Lines == renderMode )
+    if ( gWallRenderMode_Lines & renderMode )
     {
         if ( gCycleWallsDisplayListManager::CannotHaveList( dbegin, cycle_ ) ||
              this == cycle_->currentWall )
@@ -1112,11 +1115,294 @@ static inline REAL sg_ndsTexShift( REAL ta )
 {
     return REAL( floor( ta ) );
 }
+
+// ---- walls outside of display lists, see sg_ndsBeginWalls() in gWall.h ----
+
+namespace
+{
+
+// float to 16.16. Drops the bits that don't fit, like the hardware does with
+// texture coordinates: enough for those, where only the difference and the
+// fraction count. Coordinates are checked with badCoordinate() first.
+inline int toFixed( REAL f )
+{
+    union { float f; unsigned u; } v = { f };
+    int shift = int( ( v.u >> 23 ) & 255 ) - ( 127 + 23 - 16 );
+    int i = ( v.u & 0x7fffff ) | 0x800000;
+    if ( shift >= 0 )
+        i = shift < 32 ? int( unsigned( i ) << shift ) : 0;
+    else
+        i = shift > -32 ? i >> -shift : 0;
+    return ( v.u >> 31 ) ? -i : i;
+}
+
+// too big for 16.16, infinite or not a number
+inline bool badCoordinate( REAL f )
+{
+    union { float f; unsigned u; } v = { f };
+    return ( ( v.u >> 23 ) & 255 ) >= 127 + 15;
+}
+
+inline bool badCoordinate( eCoord const & c )
+{
+    return badCoordinate( c.x ) || badCoordinate( c.y );
+}
+
+inline int mulFixed( int a, int b )
+{
+    return static_cast< int >( ( static_cast< long long >( a ) * b ) >> 16 );
+}
+
+inline int to5Bits( int c )
+{
+    int i = ( c * 31 + 32768 ) >> 16;
+    return i < 0 ? 0 : ( i > 31 ? 31 : i );
+}
+
+inline unsigned short packColor( int r, int g, int b )
+{
+    return to5Bits( r ) | ( to5Bits( g ) << 5 ) | ( to5Bits( b ) << 10 );
+}
+
+class ndsWallQueue
+{
+public:
+    void Begin( eCamera const * camera )
+    {
+        lines_ = quads_ = 0;
+        factor_ = sr_ndsVertexFactorFixed();
+        sr_ndsTextureSize( texW_, texH_ );
+        whiteLines_ = rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] < 0;
+
+        // what is behind the camera, see gCycle::Render
+        cull_ = camera && !badCoordinate( camera->CameraPos() ) && !badCoordinate( camera->CameraDir() );
+        if ( cull_ )
+        {
+            eCoord const & pos = camera->CameraPos();
+            eCoord const & dir = camera->CameraDir();
+            camX_ = toFixed( pos.x );
+            camY_ = toFixed( pos.y );
+            camDirX_ = toFixed( dir.x );
+            camDirY_ = toFixed( dir.y );
+            behind_ = -toFixed( ( 4 + REAL( fabs( camera->CameraZ() ) ) ) * REAL( sqrt( dir.NormSquared() ) ) );
+        }
+    }
+
+    void Flush()
+    {
+        bool const texture = rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0;
+        if ( lines_ )
+        {
+            if ( texture )
+                glDisable( GL_TEXTURE_2D );
+            sr_ndsDrawLines( line_, lines_ );
+        }
+        if ( quads_ )
+        {
+            if ( texture )
+                glEnable( GL_TEXTURE_2D );
+            sr_ndsDrawQuads( quad_, quads_ );
+        }
+        lines_ = quads_ = 0;
+    }
+
+    // straight piece of full height * hfrac
+    void Straight( eCoord const & p1, eCoord const & p2, REAL ta, REAL te, REAL hfrac, REAL r, REAL g, REAL b, REAL a )
+    {
+        if ( badCoordinate( p1 ) || badCoordinate( p2 ) )
+            return;
+
+        int x = toFixed( p1.x ), y = toFixed( p1.y );
+        int const endX = toFixed( p2.x ), endY = toFixed( p2.y );
+        int ahead = Ahead( x, y );
+        int const endAhead = Ahead( endX, endY );
+        if ( ahead < 0 && endAhead < 0 )
+            return;
+
+        int const height = toFixed( hfrac );
+        int const fr = toFixed( r ), fg = toFixed( g ), fb = toFixed( b );
+        unsigned short const color = packColor( fr, fg, fb );
+
+        rNDSVertex * v = NextLine();
+        Set( v[0], x, y, height, 0, 0, color, to5Bits( toFixed( a ) ) );
+        Set( v[1], endX, endY, height, 0, 0, color, v[0].alpha );
+        if ( whiteLines_ )
+            v[0].color = v[1].color = 0x7fff;
+
+        // split it for the texture coordinates' range, see sg_ndsMaxWallRepeats
+        int tex = toFixed( ta );
+        int const length = int( unsigned( toFixed( te ) ) - unsigned( tex ) );
+        int const maxLength = int( sg_ndsMaxWallRepeats ) << 16;
+        int const pieces = length <= maxLength ? 1 : ( length - 1 ) / maxLength + 1;
+        int stepX = endX - x, stepY = endY - y, stepTex = length, stepAhead = endAhead - ahead;
+        if ( pieces > 1 )
+        {
+            stepX /= pieces;
+            stepY /= pieces;
+            stepTex /= pieces;
+            stepAhead /= pieces;
+        }
+        int const bottomV = TexV( height );
+        for ( int i = pieces; i > 0; --i )
+        {
+            bool const last = i == 1;
+            int const nextX = last ? endX : x + stepX;
+            int const nextY = last ? endY : y + stepY;
+            int const nextAhead = last ? endAhead : ahead + stepAhead;
+            if ( ahead >= 0 || nextAhead >= 0 )
+            {
+                int const u = TexU( tex & 0xffff ), nextU = TexU( ( tex & 0xffff ) + stepTex );
+                v = NextQuad();
+                Set( v[0], x, y, 0, u, bottomV, color, 31 );
+                Set( v[1], x, y, height, u, 0, color, 31 );
+                Set( v[2], nextX, nextY, height, nextU, 0, color, 31 );
+                Set( v[3], nextX, nextY, 0, nextU, bottomV, color, 31 );
+            }
+            x = nextX;
+            y = nextY;
+            ahead = nextAhead;
+            tex = int( unsigned( tex ) + unsigned( stepTex ) );
+        }
+    }
+
+    // the piece right behind the cycle, see RenderBegin for the original
+    void Fading( eCoord const & p1, eCoord const & p2, REAL ta, REAL te, REAL ra, REAL re, REAL hfrac,
+                 REAL r, REAL g, REAL b, REAL a, eCoord const & cyclePos, eCoord const & cycleDir, REAL cycleSkew )
+    {
+        if ( badCoordinate( p1 ) || badCoordinate( p2 ) || badCoordinate( cyclePos ) || badCoordinate( cycleDir )
+             || badCoordinate( cycleSkew ) || badCoordinate( ra ) || badCoordinate( re ) )
+            return;
+
+        int x = toFixed( p1.x ), y = toFixed( p1.y );
+        int const endX = toFixed( p2.x ), endY = toFixed( p2.y );
+        int const cycleX = toFixed( cyclePos.x ), cycleY = toFixed( cyclePos.y );
+        if ( Ahead( x, y ) < 0 && Ahead( endX, endY ) < 0 && Ahead( cycleX, cycleY ) < 0 )
+            return;
+
+        int const SEGS = 5;
+        int const stepX = ( endX - x ) / SEGS, stepY = ( endY - y ) / SEGS;
+        int rat = toFixed( ra );
+        int const stepRat = ( toFixed( re ) - rat ) / SEGS;
+        int tex = toFixed( ta );
+        int const stepTex = int( unsigned( toFixed( te ) ) - unsigned( tex ) ) / SEGS;
+        tex &= 0xffff;
+
+        int const dirX = toFixed( cycleDir.x ), dirY = toFixed( cycleDir.y ), skew = toFixed( cycleSkew );
+        int const height = toFixed( hfrac );
+        int const fr = toFixed( r ), fg = toFixed( g ), fb = toFixed( b ), fa = toFixed( a );
+        unsigned short const lineColor = whiteLines_ ? 0x7fff : packColor( fr, fg, fb );
+        int const bottomV = TexV( height );
+
+        rNDSVertex bottom, top, line;
+        for ( int i = 0; i <= SEGS; ++i )
+        {
+            int const rat2 = mulFixed( rat, rat );
+
+            // the wall bends towards the cycle, gets lower, brighter, and
+            // more transparent and leans to the side with it
+            int const bend = ( mulFixed( rat, 13107 ) + rat2 ) >> 1; // (.2 rat + rat^2)/2
+            int const px = x + mulFixed( cycleX - x, bend );
+            int const py = y + mulFixed( cycleY - y, bend );
+            int const h = mulFixed( height, 65536 - ( rat2 >> 1 ) );
+            int const lean = mulFixed( mulFixed( h, skew ), rat2 );
+            int const alpha = to5Bits( mulFixed( fa, 65536 - rat2 ) );
+            unsigned short const color = packColor( fr + rat2, fg + rat2, fb + rat2 );
+            int const u = TexU( tex );
+
+            rNDSVertex const lastBottom = bottom, lastTop = top, lastLine = line;
+            Set( bottom, px, py, 0, u, bottomV, color, alpha );
+            Set( top, px + mulFixed( lean, dirY ), py - mulFixed( lean, dirX ), h, u, 0, color, alpha );
+            line = top;
+            line.color = lineColor;
+
+            if ( i > 0 )
+            {
+                if ( height > 0 )
+                {
+                    rNDSVertex * v = NextLine();
+                    v[0] = lastLine;
+                    v[1] = line;
+                }
+                rNDSVertex * v = NextQuad();
+                v[0] = lastBottom;
+                v[1] = lastTop;
+                v[2] = top;
+                v[3] = bottom;
+            }
+
+            x += stepX;
+            y += stepY;
+            rat += stepRat;
+            tex += stepTex;
+        }
+    }
+private:
+    // negative if the point is behind the camera
+    int Ahead( int x, int y ) const
+    {
+        return cull_ ? mulFixed( x - camX_, camDirX_ ) + mulFixed( y - camY_, camDirY_ ) - behind_ : 0;
+    }
+
+    int TexU( int u ) const { return ( u * texW_ ) >> 12; }
+    int TexV( int v ) const { return ( v * texH_ ) >> 12; }
+
+    short Position( int f ) const
+    {
+        int i = static_cast< int >( ( static_cast< long long >( f ) * factor_ ) >> 32 );
+        return i > 32767 ? 32767 : ( i < -32768 ? -32768 : i );
+    }
+
+    void Set( rNDSVertex & v, int x, int y, int z, int texU, int texV, unsigned short color, int alpha ) const
+    {
+        v.x = Position( x );
+        v.y = Position( y );
+        v.z = Position( z );
+        v.u = texU;
+        v.v = texV;
+        v.color = color;
+        v.alpha = alpha;
+    }
+
+    rNDSVertex * NextLine()
+    {
+        if ( lines_ >= MAX )
+            Flush();
+        return line_ + 2 * lines_++;
+    }
+
+    rNDSVertex * NextQuad()
+    {
+        if ( quads_ >= MAX )
+            Flush();
+        return quad_ + 4 * quads_++;
+    }
+
+    enum { MAX = 32 };
+    rNDSVertex line_[2 * MAX], quad_[4 * MAX];
+    int lines_, quads_;
+    int factor_, texW_, texH_;
+    int camX_, camY_, camDirX_, camDirY_, behind_;
+    bool cull_, whiteLines_;
+};
+
+ndsWallQueue sg_ndsWallQueue;
+
+} // namespace
+
+void sg_ndsBeginWalls( eCamera const * camera )
+{
+    sg_ndsWallQueue.Begin( camera );
+}
+
+void sg_ndsEndWalls()
+{
+    sg_ndsWallQueue.Flush();
+}
 #endif
 
 void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL te,REAL r,REAL g,REAL b,REAL a, gWallRenderMode mode ){
 #ifdef __NDS__
-    if ( fabs( te - ta ) > sg_ndsMaxWallRepeats )
+    if ( mode != gWallRenderMode_Both && fabs( te - ta ) > sg_ndsMaxWallRepeats )
     {
         int pieces = int( ceil( fabs( te - ta ) / sg_ndsMaxWallRepeats ) );
         for ( int i = 0; i < pieces; ++i )
@@ -1127,6 +1413,7 @@ void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL
         }
         return;
     }
+    if ( mode != gWallRenderMode_Both )
     {
         REAL shift = sg_ndsTexShift( ta < te ? ta : te );
         ta -= shift;
@@ -1161,6 +1448,14 @@ void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL
     }
     REAL h=1;
 
+#ifdef __NDS__
+    if ( mode == gWallRenderMode_Both )
+    {
+        if ( hfrac > 0 )
+            sg_ndsWallQueue.Straight( p1, p2, ta, te, hfrac, r, g, b, a );
+        return;
+    }
+#endif
 
     if (hfrac>0){
         if ( ( mode & gWallRenderMode_Lines && sg_renderBulkLines  ) ){
@@ -1256,6 +1551,12 @@ void gNetPlayerWall::RenderBegin(const eCoord &p1,const eCoord &pp2,REAL ta,REAL
     REAL h=1;
 
 #ifdef __NDS__
+    if ( mode == gWallRenderMode_Both )
+    {
+        sg_ndsWallQueue.Fading( p1, p2, ta, te, ra, re, hfrac, r, g, b, a,
+                                cycle_->PredictPosition() - cycle_->dir*REAL(gCYCLE_LEN), cycle_->dir, cycle_->skew );
+        return;
+    }
     {
         // see RenderNormal (this part is short, gBEG_LEN)
         REAL shift = sg_ndsTexShift( ta < te ? ta : te );

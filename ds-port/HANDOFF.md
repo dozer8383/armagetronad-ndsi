@@ -167,8 +167,9 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 - **Online: `onlinebench.sh ROM NAME [SECONDS]`** (the one that matters). Runs
   a dedicated server on the PC with 11 AIs and joins it in melonDS over the
   real protocol. `LAG=150` adds ping, `EXTRA='SP_WALLS_LENGTH -1'` server
-  settings (with one human the server uses the `SP_*` ones). Needs the server
-  binary from one `replaytest.sh base` run.
+  settings (with one human the server uses the `SP_*` ones), `CLIENT='SPARKS
+  0'` settings on the DS: the user plays with sparks off, so benchmark that.
+  Needs the server binary from one `replaytest.sh base` run.
 - Local: `melonrun.py --cfg "NDS_PROFILE_LOG 1;SP_NUM_AIS 10;SP_AUTO_AIS 0;
   SP_MIN_PLAYERS 11" boot setup nav-local sleep:80`.
 - `NDS_PROFILE_LOG 1` appends all profiler buckets to profile.txt in the user
@@ -176,7 +177,9 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   summarises it: average, busiest quarter, freezes, free heap.
 - Rounds differ from run to run: do two runs per build, compare busiest
   quarters and time per Move call. Runs can go in parallel with separate
-  `MELON_CFG`, `MELON_SD` (and NAND copy) and `PORT`.
+  `MELON_CFG`, `MELON_SD` (and NAND copy) and `PORT`: `ds-probe/benchlib.py`
+  does that (`envs`, `par`, `onl`, `loca`), and builds throwaway ROMs with
+  timing probes (`with_probes`).
 - melonDS has no cache simulation: code in main RAM always costs 3 cycles,
   ITCM 1. Gains from moving code to ITCM are estimates until measured on a
   console.
@@ -245,6 +248,20 @@ Done so far (commits in order):
 | ITCM | soft-float routines in ITCM, sqrtf on the hardware unit (below) | online 24 → 29 fps, busiest quarter 15 → 20; local 22 → 27, 12 → 17 |
 | shared textures | cycles share texels, a palette each; no heap walks at round start (below) | online round start freeze 740–780 → ~125 ms, first round ~600 → 330 |
 | sparks, fast renderer | sparks in fixed point and skipped behind the camera; renderer, font and sparks built -O2 ARM (below) | online 27.6 → 28.9 fps, busiest quarter 19 → 21, slowest second 13–14 → 17 |
+| trails | wall pieces that change every frame calculated once, in fixed point, and skipped behind the camera (below) | trails 8.6 → 2.6 ms; online 30 → 34 fps, busiest quarter 23 → 26; local 29 → 33, 19 → 24 (sparks off) |
+
+Trails in detail:
+- Finished walls are in a display list per cycle and cheap. The cost was the
+  piece still growing and the fading one right behind the cycle, calculated
+  twice per frame (top line, surface) in float.
+- `ndsWallQueue` (gWall.cpp) does both at once in 16.16 and draws all lines,
+  then all quads; `gWallRenderMode_Both` selects it, only outside of display
+  lists. The float code still fills the display lists (and is the PC's).
+- Compared on the DS, old and new code on the same walls (online, local,
+  limited trails, five camera views): over a million polygons, every vertex
+  within one hardware unit, one step of colour and alpha. Some quads' texture
+  coordinates are shifted by a whole repeat (same picture). No piece skipped
+  behind the camera was in view, tested against the clip matrix.
 
 Sparks and the renderer in detail:
 - Sparks (`gSparks.cpp`, DS part) are kept, moved and drawn in 16.16 fixed
@@ -292,21 +309,23 @@ Current numbers (melonDS, DEBUG build, ms per frame):
 
 | | fps | net | sim | draw | other |
 |---|---|---|---|---|---|
-| online, 11 AIs, average | 29 | 1.3 | 10 | 14 | 7 |
-| online, busiest quarter | 21 | 2 | 17 | 20 | 8 |
-| local, 10 AIs, average | 27 | 0 | 16 | 15 | 6 |
-| local, busiest quarter | 17 | 0 | 32 | 19 | 6 |
+| online, 11 AIs, average | 34 | 1.1 | 10 | 10 | 7 |
+| online, busiest quarter | 26 | 1.5 | 15 | 13 | 8 |
+| local, 10 AIs, average | 33 | 0 | 14 | 10 | 5 |
+| local, busiest quarter | 24 | 0 | 25 | 11 | 5 |
+
+(Sparks off, as the user plays. One online run with sparks: 34 and 25.5 fps.)
 
 Where the drawing time goes (online, busiest quarter, ms per frame; minimap,
 score label, meters and part of the console are in "other" above):
 
 | Part | ms | |
 |---|---|---|
-| trails | 8.4 | about 60% of it is `RenderBegin`, the fading piece right behind each cycle: ~26 per frame, 0.2 ms each, new every frame |
 | console text and hint line | 5.4 | hint line (center message) 2.1; refilling the console's list when a line comes or goes 2.3 |
-| cycle models | 3.9 | from display lists |
+| cycle models | 4.4 | from display lists |
 | minimap | 3.3 | walls 2.1 |
-| sparks, explosions | 2.7 | |
+| trails | 2.6 | sending ~14 polygons per cycle 1.0, setup in `RenderList` 0.8, display lists 0.5 |
+| sparks, explosions | 2.7 | 0.4 with sparks off |
 | score label (Me/Top) | 2.1 | laid out again every frame |
 | names | 0.9 | 1.6 on average |
 | meters on the bottom screen | 0.8 | |
@@ -336,8 +355,7 @@ What the simulation time is (measured):
 Recommended next tasks, in order:
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
-   - done: sparks, fast build of the renderer
-   - trails: `gNetPlayerWall::RenderBegin` (gWall.cpp)
+   - done: sparks, fast build of the renderer, trails
    - text: hint line, console, score label; keep the finished commands and
      only lay the text out again when it changes
    - minimap walls (`Map::DrawWalls`, cMap.cpp)
@@ -408,7 +426,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  sparks in fixed point, renderer built -O2 ARM, time per part of the picture
+(this)  trails in fixed point, skipped behind the camera
+de1d9ec sparks in fixed point, renderer built -O2 ARM, time per part of the picture
 f58e318 shared cycle textures, no heap walks at round start
 e0d2b83 one key event per press (in-game menu flicker)
 b5cd99a soft-float in ITCM, onlinebench.sh, NDS_PROFILE_LOG
@@ -428,4 +447,4 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 ```
 
 The user asked for drawing in small steps (section 7, task 1). Next step:
-trails (`gNetPlayerWall::RenderBegin`).
+text (hint line, console, score label).

@@ -4297,6 +4297,23 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
         return;
     }
 
+#ifdef __NDS__
+    if ( !rDisplayList::IsRecording() )
+    {
+        sg_ndsBeginWalls( camera );
+        gNetPlayerWall * run = list;
+        while( run )
+        {
+            gNetPlayerWall * next = run->Next();
+            if (run->BegPos() + EPS < run->EndPos())
+                run->RenderList(true, gNetPlayerWall::gWallRenderMode_Both);
+            run = next;
+        }
+        sg_ndsEndWalls();
+        return;
+    }
+#endif
+
     // first, render all lines
     sr_DepthOffset(true);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )

@@ -237,7 +237,8 @@ public:
     enum gWallRenderMode
     {
         gWallRenderMode_Lines = 1,
-        gWallRenderMode_Quads = 2
+        gWallRenderMode_Quads = 2,
+        gWallRenderMode_Both = 3 //!< DS only, not for display lists: between sg_ndsBeginWalls() and sg_ndsEndWalls()
     };
 
     // virtual void Render(const eCamera *cam);
@@ -289,6 +290,16 @@ private:
 
     int displayListInhibition_;
 };
+
+#if defined( __NDS__ ) && !defined( DEDICATED )
+class eCamera;
+//! Walls that can't be in a display list (the piece still growing and the
+//! fading one right behind the cycle) are new every frame. RenderList() with
+//! gWallRenderMode_Both calculates them once in fixed point and queues them;
+//! sg_ndsEndWalls() draws all top lines, then all quads.
+void sg_ndsBeginWalls( eCamera const * camera );
+void sg_ndsEndWalls();
+#endif
 
 extern tList<gNetPlayerWall> sg_netPlayerWalls;
 extern tList<gNetPlayerWall> sg_netPlayerWallsGridded;

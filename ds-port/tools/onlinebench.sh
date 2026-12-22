@@ -8,7 +8,8 @@
 # (default: the current directory) and prints the summary. The player drives
 # straight ahead, dies and watches the rest of each round.
 # LAG=MS adds that much ping (plus a third of it as jitter), EXTRA='A 1;B 2'
-# adds server settings (e.g. EXTRA='SP_WALLS_LENGTH -1' for endless walls).
+# adds server settings (e.g. EXTRA='SP_WALLS_LENGTH -1' for endless walls),
+# CLIENT='A 1;B 2' settings on the DS (e.g. CLIENT='SPARKS 0').
 # The server binary comes from replaytest.sh (run its "base" once).
 set -e
 TOOLS=$(cd "$(dirname "$0")" && pwd)
@@ -48,7 +49,7 @@ if [ "${LAG:-0}" -gt 0 ]; then
 fi
 
 MELON_ROM=$ROM python3 "$TOOLS/melonrun.py" \
-    --cfg "NDS_PROFILE_LOG 1;CUSTOM_SERVER_NAME 10.64.0.1;CLIENT_PORT $CONNECT" \
+    --cfg "NDS_PROFILE_LOG 1;CUSTOM_SERVER_NAME 10.64.0.1;CLIENT_PORT $CONNECT;$CLIENT" \
     boot setup nav-bookmarks key:x sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
 mcopy -o -i "$SD" ::/data/armagetronad/profile.txt "$OUT/$NAME.txt"
 for s in a b; do mv "$ROOT/ds-port/game/$NAME-$s.png" "$OUT/"; done
