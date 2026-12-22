@@ -146,9 +146,10 @@ struct ndsList
     bool  modelviewAtEnd;
     float worldScale;         // scale the geometry was converted with
     int   polys;              // polygons in the list, for the budget counter
+    int   layers;             // depth layers in the list (see Emit)
     bool  changesTexture;     // contains texture binds
 
-    ndsList(): used( false ), changesMode( false ), modelviewAtEnd( true ), worldScale( 1 ), polys( 0 ), changesTexture( false ) {}
+    ndsList(): used( false ), changesMode( false ), modelviewAtEnd( true ), worldScale( 1 ), polys( 0 ), layers( 0 ), changesTexture( false ) {}
 };
 
 std::vector< ndsList > s_lists; // index = id - 1
@@ -296,6 +297,9 @@ public:
         va.alpha = vb.alpha = alpha_;
         EmitLine( va, vb );
     }
+
+    void GetColor( unsigned short & color, unsigned char & alpha ) const { color = color_; alpha = alpha_; }
+    bool ModelviewActive() const { return modelview_; }
 
     // see sr_ndsDrawLines, sr_ndsDrawQuads
     void DrawPrepared( ndsVertex const * v, int count, bool quads )
@@ -456,6 +460,8 @@ public:
         list.changesTexture = false;
         list.worldScale = s_worldScale;
         recPolyStart_ = s_polyCount;
+        savedDepthLayer_ = s_depthLayer;
+        s_depthLayer = 0;
         recList_ = &list;
         recording_ = &list.words;
         packer_.Start( recording_ );
@@ -469,6 +475,8 @@ public:
         recList_->modelviewAtEnd = modelview_;
         recList_->polys = s_polyCount - recPolyStart_;
         s_polyCount = recPolyStart_; // recording doesn't draw
+        recList_->layers = s_depthLayer;
+        s_depthLayer = savedDepthLayer_;
         recording_ = 0;
         recList_ = 0;
 
@@ -499,9 +507,23 @@ public:
         }
         else
         {
+            // 2D polygons were recorded with depth layers from 0 on: move them
+            // in front of everything drawn before them in this frame
+            bool const shift = list.layers > 0 && s_depthLayer > 0 && modelview_ && !list.changesMode;
+            if ( shift )
+            {
+                Port( CMD_MTX_PUSH ) = 0;
+                vu32 & port = Port( CMD_MTX_TRANS );
+                port = 0;
+                port = 0;
+                port = u32( -s_depthLayer );
+            }
             u32 const * w = &list.words[0];
             for ( size_t i = list.words.size(); i > 0; --i )
                 GFX_FIFO = *w++;
+            if ( shift )
+                Port( CMD_MTX_POP ) = 1;
+            s_depthLayer += list.layers;
         }
         s_polyCount += list.polys;
         lastFmt_ = NO_STATE;
@@ -659,9 +681,11 @@ private:
         if ( alpha == 0 )
             return; // invisible; DS alpha 0 would draw wireframe instead
 
-        // translucent polygons need an ID different from opaque ones that are
-        // below them, otherwise the hardware won't blend
-        u32 fmt = POLY_ALPHA( alpha ) | POLY_ID( alpha < 31 ? 1 : 0 )
+        // translucent polygons need an ID different from what is below them,
+        // otherwise the hardware won't blend: 0 is opaque, 2 is for letters,
+        // which may have a translucent box below them (names in dark colors)
+        u32 fmt = POLY_ALPHA( alpha )
+                | POLY_ID( alpha == 31 ? 0 : ( s_worldScale == 1.0f && TexturingActive() ) ? 2 : 1 )
                 | ( cull_ ? POLY_CULL_BACK : POLY_CULL_NONE );
 
         // the polygon format is latched at BEGIN, so a change needs a new batch
@@ -724,6 +748,7 @@ private:
     u32       savedFmt_;
     bool      savedModelview_;
     int       recPolyStart_ = 0;
+    int       savedDepthLayer_ = 0;
 };
 
 ndsList * GetList( GLuint id )
@@ -807,6 +832,19 @@ void sr_ndsDrawQuads( rNDSVertex const * vertices, int quads )
 {
     if ( s_nds )
         s_nds->DrawPrepared( vertices, quads, true );
+}
+
+void sr_ndsGetColor( unsigned short & color, unsigned char & alpha )
+{
+    color = 0x7fff;
+    alpha = 31;
+    if ( s_nds )
+        s_nds->GetColor( color, alpha );
+}
+
+bool sr_ndsModelviewActive()
+{
+    return s_nds && s_nds->ModelviewActive();
 }
 
 int sr_ndsPolygonCount()          { return s_polyCount; }
@@ -991,6 +1029,23 @@ void sr_ndsGetMatrix( GLenum pname, float * m )
     }
     for ( int i = 0; i < 16; ++i )
         m[i] = MATRIX_READ_CLIP[i] * ( 1.0f / 4096 );
+}
+
+void sr_ndsClipOrigin( int & x, int & y, int & w )
+{
+    x = y = 0;
+    w = -1;
+    if ( !s_nds || s_nds->IsRecording() )
+        return;
+    s_nds->End();
+    {
+        NDS_POLYS( NDS_POLY_GPUWAIT );
+        while ( GFX_STATUS & GFX_STATUS_BUSY )
+            ;
+    }
+    x = MATRIX_READ_CLIP[12];
+    y = MATRIX_READ_CLIP[13];
+    w = MATRIX_READ_CLIP[15];
 }
 
 void sr_ndsLoadIdentity()                          { if ( renderer ) renderer->IdentityMatrix(); }

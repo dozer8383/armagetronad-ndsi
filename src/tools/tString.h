@@ -39,6 +39,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include <sstream>
 #include <iostream>
 #include <iosfwd>
+#include <type_traits>
 
 // macros that help wrapping operators defined for a base class, they probably
 // should be refactored into another header. They assume THISCLASS is a typedef to the
@@ -249,6 +250,35 @@ void tToUpper( tString & toTransform );
 //! string building streaming operator
 template<class T> tString & operator <<(tString &s,const T &c)
 {
+    // shortcuts for the usual types. The result is the same as with the stream
+    // below, but creating one is expensive, and this gets called for single
+    // characters.
+    typedef typename std::decay< T >::type D;
+    if constexpr ( std::is_same< D, char >::value )
+    {
+        s.push_back( c );
+        return s;
+    }
+    else if constexpr ( std::is_same< D, char const * >::value || std::is_same< D, char * >::value )
+    {
+        char const * text = c;
+        if ( text )
+            s.append( text );
+        return s;
+    }
+    else if constexpr ( std::is_base_of< std::string, D >::value )
+    {
+        s.append( static_cast< std::string const & >( c ) );
+        return s;
+    }
+    else if constexpr ( std::is_same< D, int >::value || std::is_same< D, unsigned int >::value ||
+                        std::is_same< D, short >::value || std::is_same< D, unsigned short >::value ||
+                        std::is_same< D, long >::value || std::is_same< D, unsigned long >::value )
+    {
+        s.append( std::to_string( c ) );
+        return s;
+    }
+
     std::ostringstream S;
 
     S << c;

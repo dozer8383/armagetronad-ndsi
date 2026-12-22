@@ -26,6 +26,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "rNDSProfile.h"
+#ifdef __NDS__
+#include "rNDSRender.h"
+#endif
 #include "eEventNotification.h"
 #include "gCycle.h"
 #include "nConfig.h"
@@ -4900,8 +4903,10 @@ void gCycle::RenderName( const eCamera* cam ) {
     if ( !this->Player() )
         return;
 
+#ifndef __NDS__
     float modelviewMatrix[16], projectionMatrix[16];
     float x, y, z, w;
+#endif
     float xp, yp, wp;
     float alpha = fadeOutNameOpacity;
 
@@ -4912,6 +4917,20 @@ void gCycle::RenderName( const eCamera* cam ) {
     glPushMatrix();
     /* position sign above center of cycle */
     glTranslatef(0.8, 0, 2.0);
+#ifdef __NDS__
+    // the hardware multiplies the matrices; decide in integers what's visible
+    int clipX, clipY, clipW;
+    sr_ndsClipOrigin( clipX, clipY, clipW );
+    glPopMatrix();
+    if ( clipW <= 0 || abs( clipX ) >= clipW || clipY <= -2 * clipW || clipY >= clipW )
+    {
+        timeCameIntoView = 0;
+        return;
+    }
+    xp = clipX;
+    yp = clipY;
+    wp = clipW;
+#else
     glGetFloatv(GL_MODELVIEW_MATRIX, modelviewMatrix);
     glGetFloatv(GL_PROJECTION_MATRIX, projectionMatrix);
     glPopMatrix();
@@ -4929,6 +4948,7 @@ void gCycle::RenderName( const eCamera* cam ) {
          projectionMatrix[9] * z + projectionMatrix[13] * w;
     wp = projectionMatrix[3] * x + projectionMatrix[7] * y +
          projectionMatrix[11] * z + projectionMatrix[15] * w;
+#endif
 
     if (wp <= 0) {
         /* behind camera */
@@ -4971,6 +4991,10 @@ void gCycle::RenderName( const eCamera* cam ) {
     glPushMatrix();
     glLoadIdentity();
 
+#ifdef __NDS__
+    // pushing the projection matrix (rFont does, twice) takes long
+    ModelMatrix();
+#endif
     glTranslatef(xp, yp, 0.);
     if(doname) {
         rTextField::SetBlendColor(tColor(1,1,1,alpha));

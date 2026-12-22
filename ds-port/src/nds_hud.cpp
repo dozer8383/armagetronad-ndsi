@@ -35,7 +35,7 @@ const int DIAL_CX = 128, DIAL_CY = 56, DIAL_R = 42;
 bool  s_shown = false;     // meters drawn
 bool  s_updated = false;   // nds_HudMeters called since the last frame
 int   s_rubberPx = -1, s_brakesPx = -1, s_needleAngle = -1000;
-char  s_speedText[16], s_rubberText[16], s_brakesText[16], s_maxText[16];
+int   s_speed, s_rubber, s_brakes, s_maxSpeed, s_maxRubber; // numbers shown, in their last decimal
 char  s_enemiesText[24], s_friendsText[24], s_fastestText[64];
 const int INFO_TOP_Y = 2, INFO_BOTTOM_Y = 80;
 
@@ -93,7 +93,48 @@ void Value( char * last, char const * text, int cx, int y, int boxW, uint8_t c )
     TextCentered( cx, y, c, text );
 }
 
-void Bar( int x, int & lastPx, float fraction, uint8_t pal )
+// the same for a number with a fixed number of decimals (value in units of the
+// last one). No printf: with floats that takes a quarter of a millisecond.
+char * Decimal( char * text, int value, int decimals )
+{
+    char digits[12];
+    int n = 0;
+    unsigned v = value < 0 ? -value : value;
+    do
+    {
+        if ( n == decimals && n )
+            digits[n++] = '.', decimals = -1;
+        digits[n++] = '0' + v % 10;
+        v /= 10;
+    }
+    while ( v || ( decimals > 0 && n <= decimals ) );
+    char * out = text;
+    if ( value < 0 )
+        *out++ = '-';
+    while ( n )
+        *out++ = digits[--n];
+    *out = 0;
+    return text;
+}
+
+bool Changed( int & last, int value )
+{
+    if ( last == value )
+        return false;
+    last = value;
+    return true;
+}
+
+void Number( int & last, int value, int decimals, int cx, int y, int boxW, uint8_t c )
+{
+    if ( !Changed( last, value ) )
+        return;
+    char text[16];
+    nds_BottomFill( cx - boxW / 2, y, boxW, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
+    TextCentered( cx, y, c, Decimal( text, value, decimals ) );
+}
+
+void Bar( int x, int & lastPx, float fraction, uint8_t pal, Stop const * stops, int nStops )
 {
     if ( fraction < 0 ) fraction = 0;
     if ( fraction > 1 ) fraction = 1;
@@ -101,6 +142,7 @@ void Bar( int x, int & lastPx, float fraction, uint8_t pal )
     if ( px == lastPx )
         return;
     lastPx = px;
+    nds_BottomSetColor( pal, Gradient( stops, nStops, fraction ) );
     nds_BottomFill( x + 1, BAR_Y + 1, px, BAR_H - 2, pal );
     nds_BottomFill( x + 1 + px, BAR_Y + 1, BAR_W - 2 - px, BAR_H - 2, PAL_BAR_EMPTY );
 }
@@ -135,6 +177,20 @@ void DrawDialFace()
     }
 }
 
+// the needle's end for whole degrees; the sine takes long
+void NeedlePoint( int angle, int & x, int & y )
+{
+    static uint8_t known[181][2];
+    if ( !known[angle][0] )
+    {
+        DialPoint( angle / 180.f, DIAL_R - 8, x, y );
+        known[angle][0] = x;
+        known[angle][1] = y;
+    }
+    x = known[angle][0];
+    y = known[angle][1];
+}
+
 void Needle( float fraction )
 {
     if ( fraction < 0 ) fraction = 0;
@@ -145,11 +201,11 @@ void Needle( float fraction )
     int x, y;
     if ( s_needleAngle > -1000 )
     {
-        DialPoint( s_needleAngle / 180.f, DIAL_R - 8, x, y );
+        NeedlePoint( s_needleAngle, x, y );
         Line( DIAL_CX, DIAL_CY, x, y, NDS_COLOR_BACKGROUND );
     }
     s_needleAngle = angle;
-    DialPoint( angle / 180.f, DIAL_R - 8, x, y );
+    NeedlePoint( angle, x, y );
     Line( DIAL_CX, DIAL_CY, x, y, PAL_NEEDLE );
     nds_BottomFill( DIAL_CX - 1, DIAL_CY - 1, 3, 2, PAL_NEEDLE );
 }
@@ -183,7 +239,7 @@ void DrawStatic()
 
     s_rubberPx = s_brakesPx = -1;
     s_needleAngle = -1000;
-    s_speedText[0] = s_rubberText[0] = s_brakesText[0] = s_maxText[0] = 0;
+    s_speed = s_rubber = s_brakes = s_maxSpeed = s_maxRubber = -1000000;
     s_enemiesText[0] = s_friendsText[0] = s_fastestText[0] = 0;
 }
 
@@ -203,29 +259,25 @@ void nds_HudMeters( float speed, float maxSpeed, float rubber, float maxRubber, 
     char text[16];
 
     // rubber: used amount, 0 .. CYCLE_RUBBER
-    float rubberFraction = maxRubber > 0 ? rubber / maxRubber : 0;
-    nds_BottomSetColor( PAL_RUBBER, Gradient( RUBBER_STOPS, 5, rubberFraction ) );
-    Bar( RUBBER_X, s_rubberPx, rubberFraction, PAL_RUBBER );
-    snprintf( text, sizeof( text ), "%.2f", rubber );
-    Value( s_rubberText, text, RUBBER_X + BAR_W / 2, BAR_Y - 11, BAR_W, NDS_COLOR_TEXT );
-    snprintf( text, sizeof( text ), "%g", maxRubber );
-    nds_BottomFill( RUBBER_X + BAR_W - 24, BAR_Y + BAR_H + 2, 24, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
-    nds_BottomText( RUBBER_X + BAR_W - nds_BottomTextWidth( text ), BAR_Y + BAR_H + 2, NDS_COLOR_DIM, text );
+    Bar( RUBBER_X, s_rubberPx, maxRubber > 0 ? rubber / maxRubber : 0, PAL_RUBBER, RUBBER_STOPS, 5 );
+    Number( s_rubber, int( rubber * 100 + .5f ), 2, RUBBER_X + BAR_W / 2, BAR_Y - 11, BAR_W, NDS_COLOR_TEXT );
+    if ( Changed( s_maxRubber, int( maxRubber * 100 + .5f ) ) )
+    {
+        snprintf( text, sizeof( text ), "%g", maxRubber );
+        nds_BottomFill( RUBBER_X + BAR_W - 24, BAR_Y + BAR_H + 2, 24, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
+        nds_BottomText( RUBBER_X + BAR_W - nds_BottomTextWidth( text ), BAR_Y + BAR_H + 2, NDS_COLOR_DIM, text );
+    }
 
     // brakes: reservoir, 1 = full
-    nds_BottomSetColor( PAL_BRAKES, Gradient( BRAKES_STOPS, 3, brakes ) );
-    Bar( BRAKES_X, s_brakesPx, brakes, PAL_BRAKES );
-    snprintf( text, sizeof( text ), "%.2f", brakes );
-    Value( s_brakesText, text, BRAKES_X + BAR_W / 2, BAR_Y - 11, BAR_W, NDS_COLOR_TEXT );
+    Bar( BRAKES_X, s_brakesPx, brakes, PAL_BRAKES, BRAKES_STOPS, 3 );
+    Number( s_brakes, int( brakes * 100 + .5f ), 2, BRAKES_X + BAR_W / 2, BAR_Y - 11, BAR_W, NDS_COLOR_TEXT );
 
     // speed: 0 .. max speed rounded up to 10s (the cockpit's max_speed)
     Needle( maxSpeed > 0 ? speed / maxSpeed : 0 );
-    snprintf( text, sizeof( text ), "%.1f", speed );
-    Value( s_speedText, text, DIAL_CX, DIAL_CY + 3, 40, NDS_COLOR_TEXT );
-    snprintf( text, sizeof( text ), "%d", int( maxSpeed ) );
-    if ( strcmp( text, s_maxText ) )
+    Number( s_speed, int( speed * 10 + .5f ), 1, DIAL_CX, DIAL_CY + 3, 40, NDS_COLOR_TEXT );
+    if ( Changed( s_maxSpeed, int( maxSpeed ) ) )
     {
-        strcpy( s_maxText, text );
+        Decimal( text, s_maxSpeed, 0 );
         nds_BottomFill( DIAL_CX + DIAL_R - 10, DIAL_CY + 3, 24, NDS_FONT_HEIGHT, NDS_COLOR_BACKGROUND );
         nds_BottomText( DIAL_CX + DIAL_R + 2 - nds_BottomTextWidth( text ), DIAL_CY + 3, NDS_COLOR_DIM, text );
     }

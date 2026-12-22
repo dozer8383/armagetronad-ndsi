@@ -78,6 +78,13 @@ int sr_ndsVertexFactorFixed();
 void sr_ndsTextureSize( int & width, int & height ); // of the bound texture
 void sr_ndsDrawLines( rNDSVertex const * vertices, int lines ); // 2 each
 void sr_ndsDrawQuads( rNDSVertex const * vertices, int quads ); // 4 each
+void sr_ndsGetColor( unsigned short & color, unsigned char & alpha ); // current one, as in rNDSVertex
+
+bool sr_ndsModelviewActive(); // false in projection mode
+
+// where the origin of the modelview matrix ends up on screen: clip coordinates,
+// 20.12 fixed point; it is behind the camera if w <= 0
+void sr_ndsClipOrigin( int & x, int & y, int & w );
 
 // polygons submitted this frame (hardware limit: 2048 polys / 6144 vertices)
 int sr_ndsPolygonCount();

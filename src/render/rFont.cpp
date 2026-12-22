@@ -40,6 +40,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifdef __NDS__
 // bitmap font with FTGL's interface (font_s atlas)
 #include "rNDSFont.h"
+#include "rNDSRender.h"
+#include "rDisplayList.h"
+#include <memory>
+#include <string.h>
 #elif defined(HAVE_FTGL_FTGL_H)
 // single include. practical.
 #include <FTGL/ftgl.h>
@@ -184,6 +188,11 @@ float sr_lineHeight = 1.;
 static tConfItem< float > sr_lineHeightconf( "LINE_HEIGHT", sr_lineHeight, &restrictLineHeight );
 
 class rFontContainer : std::map<int, FTFont *> {
+#ifdef __NDS__
+    // the last font used (this gets called for every word)
+    FTFont * last_ = 0;
+    float lastHeight_ = 0, lastLineHeight_ = 0;
+#endif
     FTFont &New(int size);
     FTFont *Load(tString const &path);
 public:
@@ -192,6 +201,9 @@ public:
             delete i->second;
         }
         std::map<int, FTFont *>::clear();
+#ifdef __NDS__
+        last_ = 0;
+#endif
     }
     /*
     float GetWidth(tString const &str, float height) {
@@ -234,6 +246,10 @@ public:
         }
     }
     FTFont &GetFont(float height) {
+#ifdef __NDS__
+        if ( last_ && height == lastHeight_ && sr_lineHeight == lastLineHeight_ )
+            return *last_;
+#endif
         static float size_factor = .8; // guess, then improve
         int size = int(height/sr_lineHeight*size_factor*sr_screenHeight/2.+.5);
         FTFont *ret;
@@ -247,6 +263,11 @@ public:
         // the font size, which should be true unless the font uses
         // different glyphs for different sizes.
         size_factor = size / ret->LineHeight();
+#ifdef __NDS__
+        last_ = ret;
+        lastHeight_ = height;
+        lastLineHeight_ = sr_lineHeight;
+#endif
         return *ret;
     }
     void BBox(FTGL_STRING const &str, float height, tCoord where, float &l, float &b, float &r, float &t) {
@@ -718,8 +739,90 @@ rTextField & operator<<(rTextField &c,const FTGL_STRING &x){
     return c.StringOutput(x.c_str());
 }
 
+#ifdef __NDS__
+namespace
+{
+// Laying out a text takes about a millisecond on a DSi, copying the finished
+// commands to the GPU next to nothing. Texts that are drawn again and again
+// (messages, names over cycles, menus) are kept as display lists.
+struct rCachedText
+{
+    // everything that has an influence on the look, except for the text
+    struct Look
+    {
+        REAL x, y, h;
+        REAL color[4], blend[3];
+        int  alpha; // of the blend color, as precise as the hardware draws it
+        int  type, center, colorMode, alphaBlend;
+    };
+
+    Look         look;
+    std::string  text;
+    unsigned int used;     // when it was drawn last, 0: never
+    REAL         left[4];  // the color it leaves behind
+    rDisplayList list;
+
+    rCachedText(): used( 0 ) {}
+};
+
+// called with a text to draw: returns true if it was drawn from the cache.
+// Otherwise the caller draws it, and if entry is set, into its display list.
+bool sr_DrawCachedText( rCachedText::Look const & look, char const * text, rCachedText * & entry )
+{
+    static rCachedText cache[24];
+    static unsigned int time = 0;
+    ++time;
+
+    entry = 0;
+    rCachedText * oldest = cache;
+    for ( rCachedText & c : cache )
+    {
+        if ( c.used && !memcmp( &c.look, &look, sizeof( look ) ) && c.text == text )
+        {
+            c.used = time;
+
+            // leave the same state behind as drawing it does
+            sr_ndsSelectFontAtlas();
+            glEnable( GL_TEXTURE_2D );
+            glEnable( GL_BLEND );
+            if ( c.list.Call() )
+            {
+                glColor4f( c.left[0], c.left[1], c.left[2], c.left[3] );
+                return true;
+            }
+            entry = &c;
+            return false;
+        }
+        if ( c.used < oldest->used )
+            oldest = &c;
+    }
+
+    // new: only draw it for now. Some texts change all the time.
+    oldest->list.Clear( 0 );
+    oldest->look = look;
+    oldest->text = text;
+    oldest->used = time;
+    return false;
+}
+}
+#endif
+
 void DisplayText(REAL x,REAL y,REAL h,const char *t,sr_fontClass type,int center,int cursor,int cursorPos, rTextField::ColorMode colorMode){
 #ifndef DEDICATED
+#ifdef __NDS__
+    rCachedText * cached = 0;
+    if ( sr_glOut && !cursor && !rDisplayList::IsRecording() && sr_ndsModelviewActive() )
+    {
+        tColor const & color = rTextField::GetDefaultColor();
+        tColor const & blend = rTextField::GetBlendColor();
+        rCachedText::Look look = { x, y, h, { color.r_, color.g_, color.b_, color.a_ },
+                                   { blend.r_, blend.g_, blend.b_ }, int( blend.a_ * 31 + .5f ),
+                                   type, center, colorMode, sr_alphaBlend };
+        if ( sr_DrawCachedText( look, t, cached ) )
+            return;
+    }
+    std::unique_ptr< rDisplayListFiller > filler( cached ? new rDisplayListFiller( cached->list, false ) : 0 );
+#endif
     tString text( t );
     // transform string for FTGL
     STRING_TO_FTGL( text, str );
@@ -752,6 +855,17 @@ void DisplayText(REAL x,REAL y,REAL h,const char *t,sr_fontClass type,int center
         c.SetCursor(cursor,cursorPos);
     }
     c.StringOutput(str.c_str(), colorMode );
+#ifdef __NDS__
+    if ( cached )
+    {
+        tColor const & color = c.GetColor();
+        tColor const & blend = rTextField::GetBlendColor();
+        cached->left[0] = color.r_ * blend.r_;
+        cached->left[1] = color.g_ * blend.g_;
+        cached->left[2] = color.b_ * blend.b_;
+        cached->left[3] = color.a_ * blend.a_;
+    }
+#endif
 #endif
 }
 

@@ -37,6 +37,12 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 
+#ifdef __NDS__
+#include "rDisplayList.h"
+#include "tCoord.h"
+#include <deque>
+#endif
+
 namespace cWidget {
 
 //! Processes and renders a Table of values with an optional caption
@@ -45,6 +51,16 @@ public:
     virtual ~Label() { }; //!< Do- nothing destructor
 
     void Render(); //!< Renders the label and the caption
+#ifdef __NDS__
+private:
+    // Evaluating and drawing a label takes milliseconds: do it a few times per
+    // second, and keep the finished drawing as long as nothing has changed.
+    rDisplayList                       m_list;
+    std::deque< std::deque<tString> >  m_drawn;        // what the list shows
+    tCoord                             m_drawnAt[2];   // position and size
+    double                             m_nextUpdate = 0;
+public:
+#endif
     bool Process(tXmlParser::node cur); //!< Passes on to all Process() functions of the base classes and calls Base::DisplayError() on failure
 };
 

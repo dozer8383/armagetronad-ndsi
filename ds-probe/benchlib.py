@@ -45,7 +45,9 @@ PROBE_H = '''#ifndef AA_TRACE
 unsigned long long NDS_GetMicroseconds( void );
 struct aa_Acc { const char * n; unsigned us, count, depth; aa_Acc * next; aa_Acc( const char * n_ ); };
 struct aa_Scope { aa_Acc & a; unsigned t; aa_Scope( aa_Acc & a_ ): a( a_ ) { if ( !a.depth++ ) t = NDS_GetMicroseconds(); } ~aa_Scope() { if ( !--a.depth ) { a.us += unsigned( NDS_GetMicroseconds() ) - t; } a.count++; } };
-#define AA_S( name ) static aa_Acc aa_acc_( name ); aa_Scope aa_scope_( aa_acc_ )
+#define AA_CAT2( a, b ) a##b
+#define AA_CAT( a, b ) AA_CAT2( a, b )
+#define AA_S( name ) static aa_Acc AA_CAT( aa_acc_, __LINE__ )( name ); aa_Scope AA_CAT( aa_scope_, __LINE__ )( AA_CAT( aa_acc_, __LINE__ ) )
 #endif
 #ifndef NDS_PROF_H'''
 
@@ -53,7 +55,7 @@ struct aa_Scope { aa_Acc & a; unsigned t; aa_Scope( aa_Acc & a_ ): a( a_ ) { if 
 def with_probes(out, extra):
     """Build a throwaway ROM with AA_S( "name" ) scopes (inclusive time, calls)
     put in by exact replacements {file: [(old, new)]}; restores the sources.
-    Files need rNDSProfile.h. One AA_S per C++ scope."""
+    Files need rNDSProfile.h. One AA_S per line."""
     files = ['src/render/rNDSProfile.h', 'src/render/rNDSSDL.cpp'] + list(extra)
     keep = {f: open(R + f).read() for f in dict.fromkeys(files)}
 

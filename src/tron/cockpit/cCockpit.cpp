@@ -831,6 +831,13 @@ void cCockpit::RenderNDS() {
                    m_FocusCycle->GetRubber(), sg_rubberCycle,
                    m_FocusCycle->GetBrakingReservoir() );
 
+    // these change rarely, and it takes a while to collect them
+    static double nextInfo = 0;
+    double const now = tSysTimeFloat();
+    if ( now < nextInfo )
+        return;
+    nextInfo = now + .2;
+
     tString fastest;
     tString fastestName( tColoredString::RemoveColors( cb_FastestNameRound()->GetString() ) );
     if ( fastestName.Len() > 1 )

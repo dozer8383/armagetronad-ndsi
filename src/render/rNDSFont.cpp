@@ -43,7 +43,6 @@ namespace
 const int   glyphW = 5, glyphH = 9;   // cell size in pixels
 const int   baseline = 7;             // pixels from the cell top
 const int   perRow = 16;
-const float atlasSize = 128.0f;
 
 // next Latin-1 code from a UTF-8 string; 0 at the end
 int NextChar( unsigned char const * & s )
@@ -132,35 +131,56 @@ void FTFont::Render( char const * utf8 )
     sr_ndsSelectFontAtlas();
 
     // rFont works in pixels under a 2/width scale, but DS vertices only reach
-    // +-8 (4.12 fixed point). Emit pixels / 128 and scale the matrix back up;
-    // the backend divides vertices (not scale matrices) by the world scale,
-    // so that goes into the matrix too.
-    float const k = 1.0f / 128;
-    float const back = 128 * sr_ndsGetWorldScale();
+    // +-8 (4.12 fixed point). Emit pixels / 128 (32 hardware units) and scale
+    // the matrix back up. (These are hardware units already, so the world scale
+    // has no part in it.)
+    int const unit = 4096 / 128;
     glPushMatrix();
-    glScalef( back, back, 1 );
+    glScalef( 128, 128, 1 );
 
-    float const du = glyphW / atlasSize, dv = glyphH / atlasSize;
-    float const w = glyphW * scale_ * k;
-    float const top = baseline * scale_ * k, bottom = -( glyphH - baseline ) * scale_ * k;
+    int const w = glyphW * scale_ * unit;
+    int const batch = 16;
+    rNDSVertex vertices[batch * 4];
+    unsigned short color;
+    unsigned char alpha;
+    sr_ndsGetColor( color, alpha );
+    for ( int i = 0; i < batch * 4; ++i )
+    {
+        // bottom left, bottom right, top right, top left
+        vertices[i].y = ( ( i & 2 ) ? baseline : baseline - glyphH ) * scale_ * unit;
+        vertices[i].z = 0;
+        vertices[i].color = color;
+        vertices[i].alpha = alpha;
+    }
 
     unsigned char const * s = reinterpret_cast< unsigned char const * >( utf8 );
-    float x = 0;
-    glBegin( GL_QUADS );
-    for ( int c = NextChar( s ); c; c = NextChar( s ) )
+    int n = 0;
+    // (what's further right than the vertex format reaches is off the screen)
+    for ( int x = 0; x + w <= 32767; x += w )
     {
-        if ( c > ' ' )
+        int const c = NextChar( s );
+        if ( !c )
+            break;
+        if ( c <= ' ' )
+            continue;
+
+        int const u = ( ( c - 32 ) % perRow ) * glyphW << 4;
+        int const v = ( ( c - 32 ) / perRow ) * glyphH << 4;
+        rNDSVertex * q = vertices + n * 4;
+        q[0].x = q[3].x = x;
+        q[1].x = q[2].x = x + w;
+        q[0].u = q[3].u = u;
+        q[1].u = q[2].u = u + ( glyphW << 4 );
+        q[0].v = q[1].v = v + ( glyphH << 4 );
+        q[2].v = q[3].v = v;
+        if ( ++n == batch )
         {
-            float u = ( ( c - 32 ) % perRow ) * du;
-            float v = ( ( c - 32 ) / perRow ) * dv;
-            glTexCoord2f( u,      v + dv ); glVertex2f( x,     bottom );
-            glTexCoord2f( u + du, v + dv ); glVertex2f( x + w, bottom );
-            glTexCoord2f( u + du, v );      glVertex2f( x + w, top );
-            glTexCoord2f( u,      v );      glVertex2f( x,     top );
+            sr_ndsDrawQuads( vertices, n );
+            n = 0;
         }
-        x += w;
     }
-    glEnd();
+    if ( n )
+        sr_ndsDrawQuads( vertices, n );
     glPopMatrix();
 }
 

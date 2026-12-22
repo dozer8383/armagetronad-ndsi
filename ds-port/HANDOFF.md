@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "online freezes" commit
+are out of date; this file is current as of the "text" commit
 (2026-12-22).
 
 ## 1. The project
@@ -264,6 +264,7 @@ Done so far (commits in order):
 | ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs. Console: see below |
 | online start | cockpit file parsed at startup, loading pauses don't count as ping (below) | no ~1.1 s freeze in the first frame of the first round; other players' lag-o-meters normal from the start |
 | online freezes | patched dswifi, limit for the camera's search along walls (below) | none in 30 min of emulated online play |
+| text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms. **Not measured on the console yet** |
 
 **Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
 16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
@@ -301,6 +302,22 @@ Online freezes in detail:
 - `eCameraSensor::LookAround` follows every branch of the walls recursively: in
   a knot of trails 760000 calls, 30 s without a frame (1 run). Now at most 64
   walls per ray on the DS; normally it's one or two.
+
+Text in detail (ms per frame before → after, cache simulation):
+- `tString <<` created a `std::ostringstream` for every append, and RemoveColors
+  and the console append single characters. Shortcuts for char, strings and
+  integers in tString.h give the same results (compared with the old template on
+  the PC). About 2 ms, on all platforms.
+- `DisplayText` keeps the last 24 texts as display lists (rFont.cpp): recorded
+  when the same text with the same look is drawn a second time. Center message
+  2.9 → 0.5 (it was also laid out for a second after it had faded out).
+- Score label: evaluated 5 times per second, redrawn when it changes: 3.5 → 0.5.
+- Meters on the bottom screen: integers instead of printf, needle positions
+  kept, player counts 5 times per second: 1.6 → 0.3.
+- Lists with 2D polygons are recorded with depth layers from 0 on and moved in
+  front of what was drawn before when they are replayed (`Replay`).
+- Letters have their own polygon ID. Names in dark colors were blank boxes.
+- Still slow: a new console line costs 8 ms once (was 17).
 
 Compiler flags for `HOT_SOURCES`, checked in the cache simulation: -O2 ARM, -O2
 Thumb, -Os Thumb, each with its own ITCM selection: all 56–58 ms for the same
@@ -470,16 +487,13 @@ What the simulation time is (measured):
 Recommended next tasks, in order:
 0. **From 16 to 30 fps on the console**: 61 → 33 ms per frame, so half the work
    has to go; ITCM is full and compiler flags don't help.
-   - text (names, score label, console, hint line): ~9 ms, laid out again every
-     frame. Keep the finished commands (task 1)
+   - text: done, ~11 ms in the simulation; check with a console log
    - ray casts (33 per frame): ~17 ms with Move, FindCurrentFace, PassEdge
    - trails 8.5 ms at 20 µs per polygon
    - float in the hot paths: soft-float is still ~17% of the time
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
-   - done: sparks, fast build of the renderer, trails
-   - text: hint line, console, score label; keep the finished commands and
-     only lay the text out again when it changes
+   - done: sparks, fast build of the renderer, trails, text
 2. **AI vision** offline: fewer or shorter rays for AIs far from the
    player, or less frequent thinking.
 3. **Trail polygons** on busy servers: distance/behind-camera culling per
@@ -553,7 +567,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  online freezes: patched dswifi, camera search limited; tocard.sh
+(this)  text: display lists for finished texts, cheap string appends
+b228588 online freezes: patched dswifi, camera search limited; tocard.sh
 f99ca55 loading pauses don't count as ping, cockpit file parsed at startup
 5d5c604 hot functions in ITCM, cache simulating melonDS, CPU profile tools
 9dfffb0 polygon limit: fewer trail polygons, no invisible minimap lines; lag in the profile log

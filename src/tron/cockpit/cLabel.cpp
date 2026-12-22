@@ -32,6 +32,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rFont.h"
 #ifdef __NDS__
 #include "rScreen.h"
+#include "tSysTime.h"
 #endif
 #include <numeric>
 
@@ -51,6 +52,12 @@ bool Label::Process(tXmlParser::node cur) {
 
 void Label::Render()
 {
+#ifdef __NDS__
+    double const now = tSysTimeFloat();
+    if ( now < m_nextUpdate && m_list.Call() )
+        return;
+    m_nextUpdate = now + .2;
+#endif
     // line height and text size; the cockpit sizes (a few percent of the
     // screen) are smaller than the DS bitmap font, so rows would overlap
     float lineHeight = m_size.y;
@@ -84,6 +91,17 @@ void Label::Render()
     }
     tCoord position = m_position;
 #ifdef __NDS__
+    if ( contents != m_drawn || !( m_drawnAt[0] == m_position ) || !( m_drawnAt[1] == m_size ) )
+    {
+        m_list.Clear( 0 );
+        m_drawn = contents;
+        m_drawnAt[0] = m_position;
+        m_drawnAt[1] = m_size;
+    }
+    if ( m_list.Call() )
+        return;
+    rDisplayListFiller filler( m_list, false );
+
     // keep the rows on screen (labels near the bottom edge would be pushed off)
     {
         float lowest = position.y - m_table.size() * lineHeight

@@ -41,6 +41,18 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 static tColoredString sr_centerString;
 static REAL center_r,center_g,center_b,center_fadetime;
+static int  center_columns = 0, center_lines = 1; // size of the message
+
+static void sr_SetCenterMessage( tString const & s, REAL timeout, REAL r, REAL g, REAL b )
+{
+    sr_centerString=s;
+    center_fadetime=timeout+tSysTimeFloat();
+    center_r=r;
+    center_g=g;
+    center_b=b;
+    center_columns = sr_centerString.LongestLine();
+    center_lines = sr_centerString.Count('\n')+1;
+}
 
 static REAL Time;
 
@@ -154,7 +166,13 @@ void rConsole::Render(){
     if (sr_screen){
         Time=tSysTimeFloat();
 
-        if (Time-center_fadetime<2){
+#ifdef __NDS__
+        // don't draw it for another second when it's completely transparent
+        REAL const centerFade = sr_alphaBlend ? 1 : 2;
+#else
+        REAL const centerFade = 2;
+#endif
+        if (Time-center_fadetime<centerFade){
             REAL alpha=center_fadetime-Time+1;
             if (alpha>1) alpha=1;
             if (alpha<0) alpha=0;
@@ -163,8 +181,8 @@ void rConsole::Render(){
 
             REAL width=rCWIDTH_CON*4;
             REAL height=rCHEIGHT_CON*4;
-            REAL len=sr_centerString.LongestLine();
-            REAL lines=(REAL)(sr_centerString.Count('\n')+1);
+            REAL len=center_columns;
+            REAL lines=center_lines;
 
             REAL space = 1.6;
             REAL needed = width * len;
@@ -261,21 +279,13 @@ void rConsole::Render(){
 void CenterDisplay(const tString &s,REAL timeout,REAL r,REAL g,REAL b){
     rCenterDisplayCallback::CenterDisplay();
 
-    sr_centerString=s;
-    center_fadetime=timeout+tSysTimeFloat();
-    center_r=r;
-    center_g=g;
-    center_b=b;
+    sr_SetCenterMessage( s, timeout, r, g, b );
 }
 
 void rConsole::DoCenterDisplay(const tString &s,REAL timeout,REAL r,REAL g,REAL b){
     rCenterDisplayCallback::CenterDisplay();
 
-    sr_centerString=s;
-    center_fadetime=timeout+tSysTimeFloat();
-    center_r=r;
-    center_g=g;
-    center_b=b;
+    sr_SetCenterMessage( s, timeout, r, g, b );
 }
 
 bool rConsole::CenterDisplayActive()
