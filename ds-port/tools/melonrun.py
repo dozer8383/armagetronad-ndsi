@@ -17,7 +17,9 @@ Options (before the steps):
 Environment: MELONDS (binary), MELON_CFG (XDG_CONFIG_HOME with a DSi-mode
 melonDS.toml; restored from MELON_CFG/melonDS.toml.good first), MELON_SD (SD
 image; restored from MELON_SD.bak first), defaults in ~/.local/share/melonDS-dsi;
-MELON_ROM (another ROM to run, e.g. an older build to compare with).
+MELON_ROM (another ROM to run, e.g. an older build to compare with);
+MELON_PACE (factor for the waits in the macros, 2 for the cache simulation);
+MELON_LOG (where melonDS's own output goes, melon.log).
 Example (into a local game):
   melonrun.py boot nav-local sleep:4 shot:g
 """
@@ -34,6 +36,8 @@ DSI = os.path.expanduser('~/.local/share/melonDS-dsi')
 CFG = os.environ.get('MELON_CFG', os.path.join(DSI, 'cfg'))
 SD = os.environ.get('MELON_SD', os.path.join(DSI, 'sd.img'))
 ROM = os.environ.get('MELON_ROM', 'armagetronad-dsi.nds')
+# stretches the waits in the macros, for an emulator with realistic (slow) loading
+PACE = float(os.environ.get('MELON_PACE', '1'))
 
 # screen areas in the Xvfb root window (melonDS window at 0,0, menu bar above)
 TOP = '256x192+0+22'
@@ -56,17 +60,19 @@ MACROS = {
 }
 
 
-def expand(steps):
+def expand(steps, pace=1.0):
     for s in steps:
         if s in MACROS:
-            yield from expand(MACROS[s])
+            yield from expand(MACROS[s], PACE)
+        elif s.startswith('sleep:'):
+            yield f'sleep:{float(s[6:]) * pace:g}'
         else:
             yield s
 
 
 def script(steps):
     lines = ['set -m', f'cd {shlex.quote(GAME)}',
-             f'LIBGL_ALWAYS_SOFTWARE=1 {shlex.quote(MELON)} {shlex.quote(ROM)} > melon.log 2>&1 &',
+             f'LIBGL_ALWAYS_SOFTWARE=1 {shlex.quote(MELON)} {shlex.quote(ROM)} > {shlex.quote(os.environ.get("MELON_LOG", "melon.log"))} 2>&1 &',
              'MPID=$!',
              # no window manager: keyboard focus follows the pointer
              f'sleep 2; python3 {shlex.quote(os.path.join(HERE, "xinput.py"))} "move:128,200"']

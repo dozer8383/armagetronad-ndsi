@@ -92,6 +92,15 @@ $(SOFTFLOAT_OBJS): Makefile
 	$(V)cd $(@D) && $(PREFIX)ar x $$($(CC) $(ARCH) -print-libgcc-file-name) $(@F)
 	$(V)$(PREFIX)objcopy --rename-section .text=.itcm.text $@ && touch $@
 
+# Functions that wait the most for their code (cache misses) also run in ITCM.
+# itcm.txt lists them; ds-port/tools/itcm.py chooses them from a profile. If the
+# linker says that region itcm overflowed, take some out.
+ITCM_STAMP	:= $(BUILDDIR)/itcm.stamp
+$(ELF): $(ITCM_STAMP)
+$(ITCM_STAMP): $(filter-out $(SOFTFLOAT_OBJS),$(OBJS)) itcm.txt $(DSPORT)/tools/itcm.py
+	@echo "  ITCM    itcm.txt"
+	$(V)python3 $(DSPORT)/tools/itcm.py apply itcm.txt $(filter %.o,$^) && touch $@
+
 # stage the data if missing; rebuild the ROM when staged files change
 $(NITROFSDIR):
 	$(DSPORT)/tools/stage_data.sh

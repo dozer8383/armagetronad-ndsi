@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "shared cycle textures" commit
+are out of date; this file is current as of the "hot functions in ITCM" commit
 (2026-12-22).
 
 ## 1. The project
@@ -180,9 +180,14 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   `MELON_CFG`, `MELON_SD` (and NAND copy) and `PORT`: `ds-probe/benchlib.py`
   does that (`envs`, `par`, `onl`, `loca`), and builds throwaway ROMs with
   timing probes (`with_probes`).
-- melonDS has no cache simulation: code in main RAM always costs 3 cycles,
-  ITCM 1. Gains from moving code to ITCM are estimates until measured on a
-  console.
+- **For anything about speed use the cache simulating melonDS**,
+  `~/tools/melonDS-cache` (`ds-probe/melonds-cache.patch` has the build
+  commands): `CACHE` in benchlib.py in front of a run. Stock melonDS has no
+  caches and is several times too fast (section 7).
+  - `MELON_PROFILE=file` writes an exact CPU profile; `ds-port/tools/cacheprof.py
+    ELF file` lists functions with the time lost to code and data misses.
+  - `compare({title: profile.txt})` in benchlib.py puts times per call side by
+    side, also from a console's log.
 - Online: the browser reorders as pings arrive, so a fixed number of Down
   presses lands on random servers. Sumobar needs a map download, which
   fails (see section 7).
@@ -253,6 +258,39 @@ Done so far (commits in order):
 | sparks, fast renderer | sparks in fixed point and skipped behind the camera; renderer, font and sparks built -O2 ARM (below) | online 27.6 → 28.9 fps, busiest quarter 19 → 21, slowest second 13–14 → 17 |
 | trails | wall pieces that change every frame calculated once, in fixed point, and skipped behind the camera (below) | trails 8.6 → 2.6 ms; online 30 → 34 fps, busiest quarter 23 → 26; local 29 → 33, 19 → 24 (sparks off) |
 | polygon limit | trails recorded in fixed point and split less, minimap lines (never visible) not sent (below) | heavy servers: trails + HUD 26–73 → 11–13 ms, busiest quarter 8–17 → 13–25 fps, overflowing frames 6–11% → ~0 |
+| ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs. **Not measured on the console yet** |
+
+Cache simulation against the user's DSi (time per call, before ITCM step 2):
+
+| | DSi | cache simulation | stock melonDS |
+|---|---|---|---|
+| cycle model polygon | 7.8 µs | 8.4 | 3.7 |
+| cycle | 1064 | 1139 | 361 |
+| sensor | 15.2 | 14.0 | 5.8 |
+| FindCurrentFace | 25 | 19 | 12 |
+| Move | 517 | 266–283 | 113 |
+| network, per call | 20000 | 5500–7500 | 800 |
+
+- Fits where the work per call is the same. Move and network are still about 2
+  and 3 times faster than on the console: more players and walls there, or the
+  model is still too kind. A console log of the current build would tell.
+- Heavy server before step 2: 40% of the CPU time was waiting for code, 25%
+  for data. With no waiting at all it would have been about 29 ms per frame.
+- **Moving everything into fast memory is not possible and not needed**: 4100
+  functions (690 KB) run during a game; half of the code misses are in 250
+  functions (33 KB), 90% in 780 (158 KB). ITCM is 32 KB and now full, so the
+  rest has to come from running less and smaller code.
+
+ITCM step 2 in detail:
+- `ds-port/game/itcm.txt` lists the functions, `ds-port/tools/itcm.py` chooses
+  them from profiles (`pick`) and moves them at link time (`apply`, from the
+  Makefile). No source changes. 31.4 of 32 KB used: if the linker says itcm
+  overflowed after a change, take functions out of the list.
+- To choose again: empty the list, build, profile, `pick`, build.
+
+Seen once in 16 runs, cause not found: the game froze after ~3 minutes online
+because lwIP's timer list had become a loop (`sys_timeout_abs` spinning).
+`MELON_HEAPWATCH` reports it when it happens again.
 
 Measured on the user's DSi (2026-12-22, build 11b7bde, a deathmatch server):
 - 5 fps, 200–250 ms per frame: sim ~90–125, draw 50–70, net 36–50, HUD 23–28.
@@ -306,7 +344,7 @@ Sparks and the renderer in detail:
 - `rNDSRender.cpp`, `rNDSFont.cpp` and `gSparks.cpp` are in `HOT_SOURCES`.
   They were -Os Thumb before: nothing inlined, and no 64 bit multiplication.
 - Tried without a measurable gain: the renderer's vertex functions in ITCM
-  (5 KB). Could be different on a console, melonDS doesn't simulate cache misses.
+  (5 KB). That was in stock melonDS, which has no cache misses.
 
 3599b87 in detail:
 - tCoord operators forced inline (`TCOORD_INLINE`), sqrtf.
@@ -388,10 +426,11 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
-0. **Make the emulator tell the truth about the console**: a separate melonDS
-   build that simulates the ARM9 caches (8 KB code, 4 KB data, 32 byte lines),
-   checked against the DSi profile above. Then sim and net, 60% of the frame on
-   the console: hot code and data in ITCM (23 of 32 KB free) and DTCM.
+0. **Fewer cache misses** (cache simulation: done; ITCM: full):
+   - a console log of the current build, to check the prediction
+   - `HOT_SOURCES` at -O2 ARM was chosen in stock melonDS. It makes the code
+     bigger; try -Os or Thumb per file in the cache simulation
+   - float in the hot paths: soft-float is still ~17% of the time
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
    - done: sparks, fast build of the renderer, trails
@@ -407,7 +446,7 @@ Recommended next tasks, in order:
      (`sg_ndsMaxWallRepeats`). Lines don't need that split.
 4. Release build: non-debug libnds, then measure again. The user tests
    DEBUG builds.
-5. Then fixed point or more hot code in ITCM if still short.
+5. Then fixed point if still short.
 
 ## 8. Other open items
 
@@ -467,7 +506,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  polygon limit: fewer trail polygons, no invisible minimap lines; lag in the profile log
+(this)  hot functions in ITCM, cache simulating melonDS, CPU profile tools
+9dfffb0 polygon limit: fewer trail polygons, no invisible minimap lines; lag in the profile log
 11b7bde trails in fixed point, skipped behind the camera
 de1d9ec sparks in fixed point, renderer built -O2 ARM, time per part of the picture
 f58e318 shared cycle textures, no heap walks at round start
@@ -488,5 +528,4 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 452a599 software projection matrix stack
 ```
 
-The user asked for drawing in small steps (section 7, task 1). Next step:
-cache simulation (task 0), then sim and net.
+Next step: section 7, task 0.

@@ -14,6 +14,7 @@ G = R + 'ds-port/game'
 S = '/home/jackm/.hermes/cache/scratch/'
 DD = '/home/jackm/.local/share/melonDS-dsi'
 ENV = 'BLOCKSDS=/opt/blocksds/core WONDERFUL_TOOLCHAIN=/opt/wonderful '
+MC = '/home/jackm/tools/melonDS-cache/'  # melonDS with melonds-cache.patch
 SZ = '/opt/wonderful/toolchain/gcc-arm-none-eabi/bin/arm-none-eabi-'
 
 
@@ -116,9 +117,14 @@ HEAVY = NS + " EXTRA='CYCLE_RUBBER 200;SP_WALLS_LENGTH -1;WALLS_LENGTH -1;SP_WAL
 HEAVY2 = NS + " EXTRA='CYCLE_RUBBER 1000;SP_WALLS_LENGTH -1;WALLS_LENGTH -1;SP_SIZE_FACTOR -2;SIZE_FACTOR -2'"
 
 
+# in front of NS/HEAVY: run in the cache simulating melonDS, close to the speed
+# of a console; add MELON_PROFILE=... for cacheprof.py
+CACHE = f'MELON_PACE=2.2 MELONDS={MC}build/melonDS '
+
+
 def onl(rom, name, secs=100, pre=''):
     """online benchmark command (onlinebench.sh), pre: e.g. "CLIENT='SPARKS 0'" """
-    return f'{pre} timeout {secs + 160} ../tools/onlinebench.sh {S}{rom} {name} {secs}'
+    return f'{pre} timeout {secs + 220} ../tools/onlinebench.sh {S}{rom} {name} {secs}'
 
 
 def loca(rom, name, secs=100, cfg=''):
@@ -130,6 +136,36 @@ def loca(rom, name, secs=100, cfg=''):
 
 def stat(*names):
     return sh(f'python3 {R}ds-port/tools/profstat.py ' + ' '.join(n + '.txt' for n in names) + ' | grep -v heap', 60, S, 14000)
+
+
+def percall(path):
+    """profile.txt -> frames, microseconds, {bucket: [us, calls]} during gameplay"""
+    t, f, p = {}, 0, 0
+    for line in open(path):
+        w = line.split()
+        if len(w) % 2 or not w or w[0] != 'frames':
+            continue
+        d = dict(zip(w[::2], w[1::2]))
+        if int(d['cycles'].split(':')[0]) <= 0 or int(d['draw'].split(':')[0]) == 0:
+            continue
+        f += int(d['frames'])
+        p += int(d['period'])
+        for k, v in d.items():
+            if ':' in v:
+                a, b = map(int, v.split(':'))
+                x = t.setdefault(k, [0, 0])
+                x[0] += a
+                x[1] += b
+    return f, p, t
+
+
+def compare(paths):
+    """time per call side by side, {title: profile.txt}; works across different games"""
+    r = {n: percall(p) for n, p in paths.items()}
+    print(f'{"":12}' + ''.join(f'{n:>22}' for n in r))
+    print(f'{"ms/frame":12}' + ''.join(f'{p / f / 1000 if f else 0:22.1f}' for f, p, t in r.values()))
+    for k in ('move', 'findface', 'passedge', 'sensor', 'cycles', 'walls', 'net', 'camera', 'cyclemodels', 'trails', 'names', 'hud', 'draw'):
+        print(f'{k:12}' + ''.join(f'{t[k][0] / max(1, t[k][1]):9.1f}us {t[k][1] / f:6.0f}/fr' if f else ' ' * 22 for f, p, t in r.values()))
 
 
 def trace(i):

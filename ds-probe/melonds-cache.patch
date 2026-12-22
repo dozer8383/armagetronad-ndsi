@@ -1,0 +1,576 @@
+Cache simulation and profiler for melonDS (interpreter, JIT off), against
+commit 068ef39083b4983819ee4ee25c748ff4be59f049 of https://github.com/melonDS-emu/melonDS
+
+  git clone ~/tools/melonDS-git ~/tools/melonDS-cache && cd ~/tools/melonDS-cache
+  git checkout 068ef39083b4 && git apply .../ds-probe/melonds-cache.patch
+  cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO_RELEASE=OFF && ninja -C build
+
+Environment:
+  MELON_PROFILE=file   exact CPU profile every 5 emulated seconds (cacheprof.py)
+  MELON_MISS=150       cache misses cost 1.5 times as much
+  MELON_HEAPWATCH=...  reports a damaged lwIP timer list (see ARM.cpp)
+
+diff --git a/src/ARM.cpp b/src/ARM.cpp
+index 3937a99..610c349 100644
+--- a/src/ARM.cpp
++++ b/src/ARM.cpp
+@@ -1,3 +1,5 @@
++#include <stdlib.h>
++#include <string.h>
+ /*
+     Copyright 2016-2026 melonDS team
+ 
+@@ -330,7 +332,7 @@ void ARMv5::JumpTo(u32 addr, bool restorecpsr)
+         {
+             NextInstr[0] = CodeRead32(addr, true);
+             NextInstr[1] = NextInstr[0] >> 16;
+-            Cycles += CodeCycles;
++            Cycles += CodeCycles + 1; // (refilling the pipeline takes two cycles)
+         }
+ 
+         CPSR |= 0x20;
+@@ -589,6 +591,127 @@ void ARM::CheckGdbIncoming()
+     GdbCheckA();
+ }
+ 
++// ---- heap watch: who damages lwIP's timer list ----
++// MELON_HEAPWATCH=malloc,free,timeout,next,lock (hex): entry points of malloc and
++// free, address in sys_timeout_abs right after its malloc, address of the
++// next_timeout variable, malloc's lock. Keeps the last malloc/free calls and reports to
++// stderr when the list is damaged.
++struct HeapEvent { u32 Ptr, Size, Caller, SP, Mode; u64 Time; };
++static HeapEvent HeapLog[1 << 20];
++static u32 HeapLogPos = 0;
++static struct { u32 LR, SP, Size; } HeapPending[64];
++static int HeapPendingCount = 0;
++static u32 HWMalloc = 0, HWFree = 0, HWTimeout = 0, HWNext = 0, HWLock = 0x02000000;
++static bool HeapWatchOn = []() { const char* e = getenv("MELON_HEAPWATCH"); return e && sscanf(e, "%x,%x,%x,%x,%x", &HWMalloc, &HWFree, &HWTimeout, &HWNext, &HWLock) == 5; }();
++
++static void HeapWatchReport(ARMv5* cpu, u32 node, const char* why)
++{
++    static int reports = 0;
++    if (reports++ >= 3) return;
++    fprintf(stderr, "HEAPWATCH %s: node %08X at time %llu, SP %08X LR %08X\n", why, node, (unsigned long long)(cpu->NDS.ARM9Timestamp / 134056), cpu->R[13], cpu->R[14]);
++    u32 t = *(u32*)&cpu->NDS.MainRAM[HWNext & cpu->NDS.MainRAMMask];
++    for (int i = 0; i < 24 && t; i++)
++    {
++        u32* n = (u32*)&cpu->NDS.MainRAM[t & cpu->NDS.MainRAMMask & ~3];
++        fprintf(stderr, "  list %08X: next %08X time %u handler %08X arg %08X\n", t, n[0], n[1], n[2], n[3]);
++        t = n[0];
++    }
++    int shown = 0;
++    for (u32 i = 1; i < (1 << 20) && shown < 40; i++)
++    {
++        HeapEvent& e = HeapLog[(HeapLogPos - i) & ((1 << 20) - 1)];
++        if (!e.Ptr) continue;
++        if (e.Ptr != node && !(e.Size != 0xFFFFFFFF && node > e.Ptr && node < e.Ptr + e.Size)) continue;
++        fprintf(stderr, "  %u events ago, %llu ms: %s %08X size %d caller %08X SP %08X mode %02X\n", i, (unsigned long long)(e.Time / 134056),
++                e.Size == 0xFFFFFFFF ? "free  " : "malloc", e.Ptr, (int)e.Size, e.Caller, e.SP, e.Mode);
++        shown++;
++    }
++    fflush(stderr);
++}
++
++static void HeapWatch(ARMv5* cpu, u32 pc)
++{
++    if (HeapPendingCount && pc == (HeapPending[HeapPendingCount - 1].LR & ~1) && cpu->R[13] == HeapPending[HeapPendingCount - 1].SP)
++    {
++        auto& p = HeapPending[--HeapPendingCount];
++        HeapLog[HeapLogPos++ & ((1 << 20) - 1)] = {cpu->R[0], p.Size, p.LR, p.SP, cpu->CPSR & 0x1F, cpu->NDS.ARM9Timestamp};
++    }
++    if (pc == HWMalloc)
++    {
++        if (HeapPendingCount)
++        {
++            static int nested = 0;
++            u8 lock = cpu->NDS.MainRAM[(HWLock) & cpu->NDS.MainRAMMask];
++            if (nested < 200) nested++;
++            if (nested < 6)
++            {
++                fprintf(stderr, "HEAPWATCH stack of the outer malloc (lock %d, %d pending):", lock, HeapPendingCount);
++                u32 sp = HeapPending[HeapPendingCount-1].SP;
++                for (u32 q = sp - 160; q < sp + 32; q += 4)
++                {
++                    u32 v = (q & cpu->DTCMMask) == cpu->DTCMBase ? *(u32*)&cpu->DTCM[q & (DTCMPhysicalSize - 1)] : *(u32*)&cpu->NDS.MainRAM[q & cpu->NDS.MainRAMMask];
++                    if ((v >= 0x02000800 && v < 0x02230000) || (v >= 0x01FF0000 && v < 0x01FF8000)) fprintf(stderr, " %X", v);
++                }
++                fprintf(stderr, "\n");
++            }
++            if (nested < 6) fprintf(stderr, "HEAPWATCH malloc entered inside malloc: SP %08X LR %08X mode %02X, outer SP %08X LR %08X\n", cpu->R[13], cpu->R[14], cpu->CPSR & 0x1F,
++                                      HeapPending[HeapPendingCount-1].SP, HeapPending[HeapPendingCount-1].LR);
++        }
++        if (HeapPendingCount < 64) HeapPending[HeapPendingCount++] = {cpu->R[14], cpu->R[13], cpu->R[0]};
++    }
++    else if (pc == HWFree)
++        HeapLog[HeapLogPos++ & ((1 << 20) - 1)] = {cpu->R[0], 0xFFFFFFFF, cpu->R[14], cpu->R[13], cpu->CPSR & 0x1F, cpu->NDS.ARM9Timestamp};
++    else if (pc == HWTimeout)
++    {
++        u32 t = *(u32*)&cpu->NDS.MainRAM[HWNext & cpu->NDS.MainRAMMask];
++        int n = 0;
++        for (; t && n < 1000; n++)
++        {
++            if (t == cpu->R[0]) { HeapWatchReport(cpu, t, "allocated node is already in the list"); break; }
++            if ((t >> 24) != 0x02 || (t & 3)) { HeapWatchReport(cpu, t, "bad pointer in the list"); break; }
++            t = *(u32*)&cpu->NDS.MainRAM[t & cpu->NDS.MainRAMMask];
++        }
++        if (n >= 1000) HeapWatchReport(cpu, t, "list is circular");
++        static u64 last = 0; static int maxn = 0; if (n > maxn) maxn = n;
++        if (cpu->NDS.ARM9Timestamp - last > 134056000ull * 20) { last = cpu->NDS.ARM9Timestamp; fprintf(stderr, "HEAPWATCH alive, %d timers, at most %d, SP %08X\n", n, maxn, cpu->R[13]); fflush(stderr); }
++    }
++}
++
++// ---- exact profile: cycles and misses per instruction address ----
++// MELON_PROFILE=file: writes file.0, file.1, ... every 5 emulated seconds, each
++// for that period: records of 5 u32 (address, count, cycles, code miss cycles,
++// data miss cycles), then address 0xFFFFFFFF, then data miss cycles per 4 KB
++// page of main RAM (4096 u32).
++struct ProfileEntry { u32 Count, Cycles, StallI, StallD; };
++static ProfileEntry ProfileRAM[0x400000 >> 1], ProfileITCM[0x8000 >> 1], ProfileOther;
++u32 ProfilePages[4096];
++static const char* const ProfileName = getenv("MELON_PROFILE");
++static u64 ProfileNext = 0;
++static int ProfileNumber = 0;
++
++static void ProfileWrite()
++{
++    char name[512];
++    snprintf(name, sizeof(name), "%s.%d", ProfileName, ProfileNumber++);
++    FILE* f = fopen(name, "wb");
++    if (!f) return;
++    auto dump = [f](ProfileEntry& e, u32 addr)
++    {
++        if (!e.Count) return;
++        u32 rec[5] = {addr, e.Count, e.Cycles, e.StallI, e.StallD};
++        fwrite(rec, sizeof(rec), 1, f);
++        e = {};
++    };
++    for (u32 i = 0; i < (0x400000 >> 1); i++) dump(ProfileRAM[i], 0x02000000 + (i << 1));
++    for (u32 i = 0; i < (0x8000 >> 1); i++) dump(ProfileITCM[i], 0x01FF0000 + (i << 1));
++    dump(ProfileOther, 0);
++    u32 end[5] = {0xFFFFFFFF, 0, 0, 0, 0};
++    fwrite(end, sizeof(end), 1, f);
++    fwrite(ProfilePages, sizeof(ProfilePages), 1, f);
++    memset(ProfilePages, 0, sizeof(ProfilePages));
++    fclose(f);
++}
++
+ template <CPUExecuteMode mode>
+ void ARMv5::Execute()
+ {
+@@ -657,6 +780,9 @@ void ARMv5::Execute()
+         else
+ #endif
+         {
++            const u32 profileAddr = R[15] - ((CPSR & 0x20) ? 2 : 4);
++            StallI = StallD = 0;
++            if (HeapWatchOn) HeapWatch(this, profileAddr);
+             if (CPSR & 0x20) // THUMB
+             {
+                 if constexpr (mode == CPUExecuteMode::InterpreterGDB)
+@@ -714,6 +840,22 @@ void ARMv5::Execute()
+             }*/
+             if (IRQ) TriggerIRQ();
+ 
++            if (ProfileName)
++            {
++                ProfileEntry& e = (profileAddr >= 0x02000000 && profileAddr < 0x02400000) ? ProfileRAM[(profileAddr - 0x02000000) >> 1]
++                                : (profileAddr >= 0x01FF0000 && profileAddr < 0x01FF8000) ? ProfileITCM[(profileAddr - 0x01FF0000) >> 1]
++                                : ProfileOther;
++                e.Count++;
++                e.Cycles += Cycles;
++                e.StallI += StallI;
++                e.StallD += StallD;
++                if (NDS.ARM9Timestamp >= ProfileNext)
++                {
++                    if (ProfileNext) ProfileWrite();
++                    ProfileNext = NDS.ARM9Timestamp + 5 * (u64(33513982) << NDS.ARM9ClockShift);
++                }
++            }
++
+         }
+ 
+         NDS.ARM9Timestamp += Cycles;
+diff --git a/src/ARM.h b/src/ARM.h
+index 88f970b..f389ca3 100644
+--- a/src/ARM.h
++++ b/src/ARM.h
+@@ -266,14 +266,14 @@ public:
+     void AddCycles_C() override
+     {
+         // code only. always nonseq 32-bit for ARM9.
+-        s32 numC = (R[15] & 0x2) ? 0 : CodeCycles;
++        s32 numC = std::max(CodeCycles, 1);
+         Cycles += numC;
+     }
+ 
+     void AddCycles_CI(s32 numI) override
+     {
+         // code+internal
+-        s32 numC = (R[15] & 0x2) ? 0 : CodeCycles;
++        s32 numC = std::max(CodeCycles, 1);
+         Cycles += numC + numI;
+     }
+ 
+@@ -281,11 +281,11 @@ public:
+     {
+         // LDR/LDM cycles. ARM9 seems to skip the internal cycle there.
+         // TODO: ITCM data fetches shouldn't be parallelized, they say
+-        s32 numC = (R[15] & 0x2) ? 0 : CodeCycles;
++        s32 numC = std::max(CodeCycles, 1);
+         s32 numD = DataCycles;
+ 
+         //if (DataRegion != CodeRegion)
+-            Cycles += std::max(numC + numD - 6, std::max(numC, numD));
++            Cycles += numC + std::max(numD, 1) - 1;
+         //else
+         //    Cycles += numC + numD;
+     }
+@@ -293,11 +293,11 @@ public:
+     void AddCycles_CD() override
+     {
+         // TODO: ITCM data fetches shouldn't be parallelized, they say
+-        s32 numC = (R[15] & 0x2) ? 0 : CodeCycles;
++        s32 numC = std::max(CodeCycles, 1);
+         s32 numD = DataCycles;
+ 
+         //if (DataRegion != CodeRegion)
+-            Cycles += std::max(numC + numD - 6, std::max(numC, numD));
++            Cycles += numC + std::max(numD, 1) - 1;
+         //else
+         //    Cycles += numC + numD;
+     }
+@@ -364,6 +364,20 @@ public:
+ 
+     u8* CurICacheLine;
+ 
++    // cache simulation (timing only: the data always comes from memory)
++    u32 DCacheTags[32*4];   // bit 0: valid, bit 1: dirty
++    u8 DCacheCount[32];
++    u64 MainRAMFreeAt;      // when the write buffer has been written out
++    u32 LastBufferedWrite;
++    u32 StallI, StallD;     // cycles lost to misses in the current instruction
++    void CacheSimReset();
++    s32 MainRAMLineFill();
++    s32 DCacheRead(u32 addr);
++    s32 DCacheWrite(u32 addr, u32 size);
++    void DCacheInvalidateByAddr(u32 addr);
++    void DCacheInvalidateAll();
++    void DCacheClean(u32 addr, bool all);
++
+     bool (*GetMemRegion)(u32 addr, bool write, MemRegion* region);
+ 
+ #ifdef GDBSTUB_ENABLED
+diff --git a/src/CP15.cpp b/src/CP15.cpp
+index 9fa0281..c19bf60 100644
+--- a/src/CP15.cpp
++++ b/src/CP15.cpp
+@@ -1,3 +1,4 @@
++#include <stdlib.h>
+ /*
+     Copyright 2016-2026 melonDS team
+ 
+@@ -71,6 +72,7 @@ void ARMv5::CP15Reset()
+     UpdatePURegions(true);
+ 
+     CurICacheLine = NULL;
++    CacheSimReset();
+ }
+ 
+ void ARMv5::CP15DoSavestate(Savestate* file)
+@@ -337,71 +339,126 @@ u32 ARMv5::RandomLineIndex()
+     return (RNGSeed >> 17) & 0x3;
+ }
+ 
+-void ARMv5::ICacheLookup(u32 addr)
++// ---- cache simulation: tags and timing only ----
++//
++// ARM946E-S in the DS(i): 8 KB code and 4 KB data cache, 4 ways, lines of 32
++// bytes; no line is allocated for writes. Main RAM is 16 bits wide at 33 MHz:
++// 9 bus cycles for the first word and 2 for each following one.
++
++extern u32 ProfilePages[4096]; // ARM.cpp
++
++static s32 FillPercent() // MELON_MISS=150: misses cost 1.5 times as much
+ {
+-    u32 tag = addr & 0xFFFFF800;
+-    u32 id = (addr >> 5) & 0x3F;
++    static const s32 percent = getenv("MELON_MISS") ? atoi(getenv("MELON_MISS")) : 100;
++    return percent;
++}
+ 
+-    id <<= 2;
+-    if (ICacheTags[id+0] == tag)
+-    {
+-        CodeCycles = 1;
+-        CurICacheLine = &ICache[(id+0) << 5];
+-        return;
+-    }
+-    if (ICacheTags[id+1] == tag)
+-    {
+-        CodeCycles = 1;
+-        CurICacheLine = &ICache[(id+1) << 5];
+-        return;
+-    }
+-    if (ICacheTags[id+2] == tag)
+-    {
+-        CodeCycles = 1;
+-        CurICacheLine = &ICache[(id+2) << 5];
+-        return;
+-    }
+-    if (ICacheTags[id+3] == tag)
+-    {
+-        CodeCycles = 1;
+-        CurICacheLine = &ICache[(id+3) << 5];
+-        return;
+-    }
++void ARMv5::CacheSimReset()
++{
++    DCacheInvalidateAll();
++    memset(DCacheCount, 0, sizeof(DCacheCount));
++    MainRAMFreeAt = 0;
++    LastBufferedWrite = 0;
++    StallI = StallD = 0;
++}
++
++void ARMv5::DCacheInvalidateAll()
++{
++    memset(DCacheTags, 0, sizeof(DCacheTags));
++}
+ 
+-    // cache miss
++void ARMv5::DCacheInvalidateByAddr(u32 addr)
++{
++    u32* set = &DCacheTags[((addr >> 5) & 0x1F) << 2];
++    for (int i = 0; i < 4; i++)
++        if ((set[i] & 1) && !((set[i] ^ addr) & 0xFFFFFC00))
++            set[i] = 0;
++}
+ 
+-    u32 line;
+-    if (CP15Control & (1<<14))
+-    {
+-        line = ICacheCount[id>>2];
+-        ICacheCount[id>>2] = (line+1) & 0x3;
+-    }
+-    else
++void ARMv5::DCacheClean(u32 addr, bool all)
++{
++    for (int i = 0; i < 32*4; i++)
+     {
+-        line = RandomLineIndex();
++        if ((DCacheTags[i] & 3) != 3)
++            continue;
++        if (!all && ((((addr >> 5) & 0x1F) != (u32)(i >> 2)) || ((DCacheTags[i] ^ addr) & 0xFFFFFC00)))
++            continue;
++        DCacheTags[i] &= ~2;
++        u64 now = NDS.ARM9Timestamp + Cycles;
++        if (MainRAMFreeAt < now) MainRAMFreeAt = now;
++        MainRAMFreeAt += (9 + 7*2) << NDS.ARM9ClockShift;
+     }
++}
+ 
+-    line += id;
++// CPU cycles until a line has arrived, after the write buffer is empty
++s32 ARMv5::MainRAMLineFill()
++{
++    u64 now = NDS.ARM9Timestamp + Cycles;
++    s32 wait = MainRAMFreeAt > now ? (s32)(MainRAMFreeAt - now) : 0;
++    s32 cycles = wait + ((((9 + 7*2) << NDS.ARM9ClockShift) * FillPercent()) / 100);
++    MainRAMFreeAt = now + cycles;
++    return cycles;
++}
+ 
+-    addr &= ~0x1F;
+-    u8* ptr = &ICache[line << 5];
++s32 ARMv5::DCacheRead(u32 addr)
++{
++    u32 setnum = (addr >> 5) & 0x1F;
++    u32* set = &DCacheTags[setnum << 2];
++    for (int i = 0; i < 4; i++)
++        if ((set[i] & 1) && !((set[i] ^ addr) & 0xFFFFFC00))
++            return 1;
++
++    u32 way = (CP15Control & (1<<14)) ? (DCacheCount[setnum]++ & 3) : RandomLineIndex();
++    s32 cycles = MainRAMLineFill();
++    if ((set[way] & 3) == 3) // the old line has to be written back afterwards
++        MainRAMFreeAt += (9 + 7*2) << NDS.ARM9ClockShift;
++    set[way] = (addr & 0xFFFFFC00) | 1;
++    StallD += cycles;
++    if ((addr >> 24) == 0x02) ProfilePages[(addr >> 12) & 0xFFF] += cycles;
++    return cycles;
++}
+ 
+-    if (CodeMem.Mem)
+-    {
+-        memcpy(ptr, &CodeMem.Mem[addr & CodeMem.Mask], 32);
+-    }
+-    else
+-    {
+-        for (int i = 0; i < 32; i+=4)
+-            *(u32*)&ptr[i] = NDS.ARM9Read32(addr+i);
+-    }
++s32 ARMv5::DCacheWrite(u32 addr, u32 size)
++{
++    bool writeback = PU_Map[addr>>12] & 0x20;
++    u32* set = &DCacheTags[((addr >> 5) & 0x1F) << 2];
++    for (int i = 0; i < 4; i++)
++        if ((set[i] & 1) && !((set[i] ^ addr) & 0xFFFFFC00))
++        {
++            if (writeback)
++            {
++                set[i] |= 2;
++                return 1;
++            }
++            break;
++        }
+ 
+-    ICacheTags[line] = tag;
++    // write buffer, 16 entries
++    u64 now = NDS.ARM9Timestamp + Cycles;
++    s32 bus = (addr == LastBufferedWrite + 4 && MainRAMFreeAt > now) ? 2 : (size == 4 ? 9 : 8);
++    LastBufferedWrite = addr;
++    if (MainRAMFreeAt < now) MainRAMFreeAt = now;
++    MainRAMFreeAt += bus << NDS.ARM9ClockShift;
++    s64 full = (s64)(MainRAMFreeAt - now) - ((8 * 9 + 8 * 2) << NDS.ARM9ClockShift);
++    if (full <= 0) return 1;
++    StallD += (u32)full;
++    return (s32)full;
++}
+ 
+-    // ouch :/
+-    //printf("cache miss %08X: %d/%d\n", addr, NDS::ARM9MemTimings[addr >> 14][2], NDS::ARM9MemTimings[addr >> 14][3]);
+-    CodeCycles = (NDS.ARM9MemTimings[addr >> 14][2] + (NDS.ARM9MemTimings[addr >> 14][3] * 7)) << NDS.ARM9ClockShift;
+-    CurICacheLine = ptr;
++void ARMv5::ICacheLookup(u32 addr)
++{
++    u32 tag = addr & 0xFFFFF800;
++    u32 setnum = (addr >> 5) & 0x3F;
++    u32* set = &ICacheTags[setnum << 2];
++    CodeCycles = 1;
++    for (int i = 0; i < 4; i++)
++        if (set[i] == tag)
++            return;
++
++    u32 way = (CP15Control & (1<<14)) ? (ICacheCount[setnum]++ & 3) : RandomLineIndex();
++    set[way] = tag;
++    CodeCycles = MainRAMLineFill();
++    StallI += CodeCycles;
+ }
+ 
+ void ARMv5::ICacheInvalidateByAddr(u32 addr)
+@@ -619,18 +676,29 @@ void ARMv5::CP15Write(u32 id, u32 val)
+         return;
+ 
+ 
++    case 0x760:
++        DCacheInvalidateAll();
++        return;
+     case 0x761:
+-        //printf("inval data cache %08X\n", val);
++        DCacheInvalidateByAddr(val);
+         return;
+     case 0x762:
+-        //printf("inval data cache SI\n");
++        DCacheInvalidateAll(); // (by set and way: used for the whole cache)
+         return;
+ 
+-    case 0x7A1:
+-        //printf("flush data cache %08X\n", val);
++    case 0x7A1: // clean
++        DCacheClean(val, false);
+         return;
+     case 0x7A2:
+-        //printf("flush data cache SI\n");
++        DCacheClean(val, true);
++        return;
++    case 0x7E1: // clean and invalidate
++        DCacheClean(val, false);
++        DCacheInvalidateByAddr(val);
++        return;
++    case 0x7E2:
++        DCacheClean(val, true);
++        DCacheInvalidateAll();
+         return;
+ 
+ 
+@@ -802,7 +870,7 @@ u32 ARMv5::CodeRead32(u32 addr, bool branch)
+     if (CodeCycles == 0xFF) // cached memory. hax
+     {
+         if (branch || !(addr & 0x1F))
+-            CodeCycles = kCodeCacheTiming;//ICacheLookup(addr);
++            ICacheLookup(addr);
+         else
+             CodeCycles = 1;
+ 
+@@ -839,7 +907,7 @@ void ARMv5::DataRead8(u32 addr, u32* val)
+     }
+ 
+     *val = BusRead8(addr);
+-    DataCycles = MemTimings[addr >> 12][1];
++    DataCycles = (PU_Map[addr >> 12] & 0x10) ? DCacheRead(addr) : MemTimings[addr >> 12][1];
+ }
+ 
+ void ARMv5::DataRead16(u32 addr, u32* val)
+@@ -868,7 +936,7 @@ void ARMv5::DataRead16(u32 addr, u32* val)
+     }
+ 
+     *val = BusRead16(addr);
+-    DataCycles = MemTimings[addr >> 12][1];
++    DataCycles = (PU_Map[addr >> 12] & 0x10) ? DCacheRead(addr) : MemTimings[addr >> 12][1];
+ }
+ 
+ void ARMv5::DataRead32(u32 addr, u32* val)
+@@ -897,7 +965,7 @@ void ARMv5::DataRead32(u32 addr, u32* val)
+     }
+ 
+     *val = BusRead32(addr);
+-    DataCycles = MemTimings[addr >> 12][2];
++    DataCycles = (PU_Map[addr >> 12] & 0x10) ? DCacheRead(addr) : MemTimings[addr >> 12][2];
+ }
+ 
+ void ARMv5::DataRead32S(u32 addr, u32* val)
+@@ -918,7 +986,7 @@ void ARMv5::DataRead32S(u32 addr, u32* val)
+     }
+ 
+     *val = BusRead32(addr);
+-    DataCycles += MemTimings[addr >> 12][3];
++    DataCycles += (PU_Map[addr >> 12] & 0x10) ? DCacheRead(addr) : MemTimings[addr >> 12][3];
+ }
+ 
+ void ARMv5::DataWrite8(u32 addr, u8 val)
+@@ -946,7 +1014,7 @@ void ARMv5::DataWrite8(u32 addr, u8 val)
+     }
+ 
+     BusWrite8(addr, val);
+-    DataCycles = MemTimings[addr >> 12][1];
++    DataCycles = (PU_Map[addr >> 12] & 0x10) ? DCacheWrite(addr, 1) : MemTimings[addr >> 12][1];
+ }
+ 
+ void ARMv5::DataWrite16(u32 addr, u16 val)
+@@ -976,7 +1044,7 @@ void ARMv5::DataWrite16(u32 addr, u16 val)
+     }
+ 
+     BusWrite16(addr, val);
+-    DataCycles = MemTimings[addr >> 12][1];
++    DataCycles = (PU_Map[addr >> 12] & 0x10) ? DCacheWrite(addr, 2) : MemTimings[addr >> 12][1];
+ }
+ 
+ void ARMv5::DataWrite32(u32 addr, u32 val)
+@@ -1006,7 +1074,7 @@ void ARMv5::DataWrite32(u32 addr, u32 val)
+     }
+ 
+     BusWrite32(addr, val);
+-    DataCycles = MemTimings[addr >> 12][2];
++    DataCycles = (PU_Map[addr >> 12] & 0x10) ? DCacheWrite(addr, 4) : MemTimings[addr >> 12][2];
+ }
+ 
+ void ARMv5::DataWrite32S(u32 addr, u32 val)
+@@ -1030,7 +1098,7 @@ void ARMv5::DataWrite32S(u32 addr, u32 val)
+     }
+ 
+     BusWrite32(addr, val);
+-    DataCycles += MemTimings[addr >> 12][3];
++    DataCycles += (PU_Map[addr >> 12] & 0x10) ? DCacheWrite(addr, 4) : MemTimings[addr >> 12][3];
+ }
+ 
+ void ARMv5::GetCodeMemRegion(u32 addr, MemRegion* region)
