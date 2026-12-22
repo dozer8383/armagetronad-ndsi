@@ -322,6 +322,12 @@ Recommended next tasks, in order:
 
 ## 8. Other open items
 
+- B is also Escape: during the countdown, when there is nothing to brake, a
+  tap on it opens the in-game menu.
+- A short press during the loading freeze between rounds can get lost (seen
+  once online with Start; cause not checked, buttons are only read when the
+  game polls events).
+
 - Map download fails on the DS. Servers with custom maps (Sumobar) need
   resource.armagetronad.net (HTTP); the log shows "Can't download". The
   game's downloader has no DS path. `tResourceManager` (used from
@@ -367,7 +373,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  soft-float in ITCM, onlinebench.sh, NDS_PROFILE_LOG
+(this)  one key event per press (in-game menu flicker)
+b5cd99a soft-float in ITCM, onlinebench.sh, NDS_PROFILE_LOG
 f594c6a cheaper grid walk, replaytest.sh, persistent test setup
 3599b87 simulation speedups and profiling tools
 1fe93a2 don't wait for the vblank after the swap

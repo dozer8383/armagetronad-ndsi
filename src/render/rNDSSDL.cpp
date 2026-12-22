@@ -342,26 +342,15 @@ void Queue( SDL_Event & event )
     queueCount++;
 }
 
-void QueueKey( ButtonMap const & map, bool down, bool repeat )
+void QueueKey( ButtonMap const & map, bool down )
 {
     SDL_Event e;
     memset( &e, 0, sizeof( e ) );
     e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
     e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-    e.key.repeat = repeat;
     e.key.keysym.scancode = map.scancode;
     e.key.keysym.sym = map.sym;
     Queue( e );
-}
-
-bool initialized = false;
-
-void Initialize()
-{
-    initialized = true;
-    // repeat for menu scrolling: start after 400 ms, then every 100 ms;
-    // the game's bindings ignore repeats
-    keysSetRepeat( 24, 6 );
 }
 
 } // namespace
@@ -374,21 +363,18 @@ void SDL_SetEventFilter( SDL_EventFilter filter, void * userdata )
 
 void SDL_PumpEvents( void )
 {
-    if ( !initialized )
-        Initialize();
-
     scanKeys();
-    Uint32 down = keysDown(), up = keysUp(), repeat = keysDownRepeat() & ~down;
+    // No repeat events for held buttons: menus repeat by themselves, and the game
+    // loop takes a repeated Escape (B, Start) for a new one and opens its menu.
+    Uint32 down = keysDown(), up = keysUp();
 
     for ( unsigned i = 0; i < sizeof( buttonMap ) / sizeof( buttonMap[0] ); ++i )
     {
         ButtonMap const & map = buttonMap[i];
         if ( down & map.button )
-            QueueKey( map, true, false );
-        else if ( repeat & map.button )
-            QueueKey( map, true, true );
+            QueueKey( map, true );
         if ( up & map.button )
-            QueueKey( map, false, false );
+            QueueKey( map, false );
     }
 
     // stylus -> left mouse button on bottom screen coordinates

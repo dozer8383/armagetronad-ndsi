@@ -42,7 +42,8 @@ Input (rNDSSDL.cpp, verified in melonDS)
   Other buttons: own scancodes SDL_SCANCODE_DS_A.. (240+, names "DS A" -> bindings
   SCANCODE_DS_A) for in-game bindings, plus a keycode for menus:
     A=Return  B=Escape  Start=Escape  Select=Tab  X/Y/L/R=none
-  D-pad repeats after 400 ms every 100 ms (repeat flag set; bindings ignore repeats).
+  One event per press and release, no repeats: menus scroll with their own timer, and
+  the game loop would take a repeated Escape (B, Start) for a new press.
   Stylus = left mouse button + motion in bottom screen pixels.
   SDL_SetEventFilter works (gArmagetron's filter feeds uInputQueue).
   Time: ARM9 timer 2 at 32728 Hz (timer 3 = DSWiFi, 0/1 = cpuStartTiming);
