@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "hot functions in ITCM" commit
+are out of date; this file is current as of the "online freezes" commit
 (2026-12-22).
 
 ## 1. The project
@@ -42,6 +42,9 @@ are out of date; this file is current as of the "hot functions in ITCM" commit
   - "Scores" to this user means the **player list on Select**.
 - Ask before shared-machine changes (toolchain upgrades). Never commit the
   console dumps.
+- **Copy the ROM to the user's SD card after every change** (standing permission,
+  mounting it included): `ds-port/tools/tocard.sh`. It also fetches new
+  profile.txt lines. The card isn't always plugged in; say so if it isn't.
 - Commit identity: `git -c user.name=jackm -c user.email=jackm@localhost commit`.
   Delete screenshots and logs from `ds-port/game/` before committing.
 - Keep the PC build compiling after every change:
@@ -258,7 +261,50 @@ Done so far (commits in order):
 | sparks, fast renderer | sparks in fixed point and skipped behind the camera; renderer, font and sparks built -O2 ARM (below) | online 27.6 → 28.9 fps, busiest quarter 19 → 21, slowest second 13–14 → 17 |
 | trails | wall pieces that change every frame calculated once, in fixed point, and skipped behind the camera (below) | trails 8.6 → 2.6 ms; online 30 → 34 fps, busiest quarter 23 → 26; local 29 → 33, 19 → 24 (sparks off) |
 | polygon limit | trails recorded in fixed point and split less, minimap lines (never visible) not sent (below) | heavy servers: trails + HUD 26–73 → 11–13 ms, busiest quarter 8–17 → 13–25 fps, overflowing frames 6–11% → ~0 |
-| ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs. **Not measured on the console yet** |
+| ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs. Console: see below |
+| online start | cockpit file parsed at startup, loading pauses don't count as ping (below) | no ~1.1 s freeze in the first frame of the first round; other players' lag-o-meters normal from the start |
+| online freezes | patched dswifi, limit for the camera's search along walls (below) | none in 30 min of emulated online play |
+
+**Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
+16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
+second 7.7); before, 4.8 fps. The user calls it playable. The cache simulation
+had predicted 63–65 ms on the heavy benchmark, Move 181 µs (console 191), so its
+numbers can be trusted now. ms per frame on the console:
+
+| net | sim | draw | other (with HUD 6.5) |
+|---|---|---|---|
+| 5.7 | 27.5 (Move 11.6, cycles 7, walls 2.9, FindCurrentFace 2.5) | 18.3 (trails 8.5, models 3.9, names 2.0) | 9.2 |
+
+The start of an online game in detail:
+- The first frame of the first round parsed the 23 KB cockpit file twice (names
+  400 ms, HUD 665 ms on the console): once for widgets above cycles, of which it
+  has none. Now parsed at startup instead of the "top" cockpit, which the DS
+  never draws; the one above cycles only if the file has such widgets.
+- Ping is measured from acks. One that waited through that pause counted as a
+  1068 ms ping, which wore off in ~45 s; the game time was off by half of it and
+  everybody's lag-o-meter was huge. `nWaitForAck::Ackt` now almost ignores acks
+  of messages that were under way during a pause over 250 ms. Reproduced with a
+  1 s pause: ping 158 → 471 ms and lag 350–470 ms before, 155 and 160 after.
+- `TURNS=25 onlinebench.sh ...` makes the bench player turn; without turns
+  nothing is acknowledged and the ping never changes.
+
+Online freezes in detail:
+- dswifi 2.0.2: BlocksDS 2.0 threads interrupt each other, but the Wi-Fi thread
+  and lwIP's own both ran `sys_check_timeouts` without a lock: 150–230 overlaps
+  in 5 minutes. 2 of ~24 long runs ended with the timer list as an endless
+  loop. Fixed upstream after 2.0.2; `ds-port/patches/dswifi-2.0.2-threads.patch`
+  has those commits, `build_deps.sh dswifi` builds the library into deps/ (the
+  toolchain is untouched). Now 0 overlaps in 30 minutes.
+- One more run hung with the main thread waiting and only the Wi-Fi threads
+  running. Probably the same cause, not proven. `MELON_THREADWATCH` prints the
+  main thread's stack if it happens again.
+- `eCameraSensor::LookAround` follows every branch of the walls recursively: in
+  a knot of trails 760000 calls, 30 s without a frame (1 run). Now at most 64
+  walls per ray on the DS; normally it's one or two.
+
+Compiler flags for `HOT_SOURCES`, checked in the cache simulation: -O2 ARM, -O2
+Thumb, -Os Thumb, each with its own ITCM selection: all 56–58 ms for the same
+calls. Not worth changing (-Os Thumb would save 144 KB of RAM).
 
 Cache simulation against the user's DSi (time per call, before ITCM step 2):
 
@@ -287,10 +333,6 @@ ITCM step 2 in detail:
   Makefile). No source changes. 31.4 of 32 KB used: if the linker says itcm
   overflowed after a change, take functions out of the list.
 - To choose again: empty the list, build, profile, `pick`, build.
-
-Seen once in 16 runs, cause not found: the game froze after ~3 minutes online
-because lwIP's timer list had become a loop (`sys_timeout_abs` spinning).
-`MELON_HEAPWATCH` reports it when it happens again.
 
 Measured on the user's DSi (2026-12-22, build 11b7bde, a deathmatch server):
 - 5 fps, 200–250 ms per frame: sim ~90–125, draw 50–70, net 36–50, HUD 23–28.
@@ -426,10 +468,12 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
-0. **Fewer cache misses** (cache simulation: done; ITCM: full):
-   - a console log of the current build, to check the prediction
-   - `HOT_SOURCES` at -O2 ARM was chosen in stock melonDS. It makes the code
-     bigger; try -Os or Thumb per file in the cache simulation
+0. **From 16 to 30 fps on the console**: 61 → 33 ms per frame, so half the work
+   has to go; ITCM is full and compiler flags don't help.
+   - text (names, score label, console, hint line): ~9 ms, laid out again every
+     frame. Keep the finished commands (task 1)
+   - ray casts (33 per frame): ~17 ms with Move, FindCurrentFace, PassEdge
+   - trails 8.5 ms at 20 µs per polygon
    - float in the hot paths: soft-float is still ~17% of the time
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
@@ -449,6 +493,11 @@ Recommended next tasks, in order:
 5. Then fixed point if still short.
 
 ## 8. Other open items
+
+- Free memory falls by ~150 KB every 10 s during an online round (11.0 → 8.4 MB
+  in 110 s on the console) and comes back with the next round. A round of over
+  ~9 minutes could run out; never seen, just extrapolated.
+- Round changes still stop the game for 0.3–0.8 s (cache simulation).
 
 - **Minimap without trails and arena border** (never worked on the DS). Idea:
   draw it by software into a 64x64 texture, new walls only, one polygon; or on
@@ -470,8 +519,6 @@ Recommended next tasks, in order:
   columns, 11 px rows, clipped names.
 - Sound: none yet. The plan is maxmod (ROADMAP phase 5).
 - Software keyboard for names and chat: none yet.
-- Real hardware test: never done. Planned via Unlaunch/TWiLight on the
-  user's DSi.
 - Texture matrix ignored (TEXGEN_OFF); cycles unlit. Both are in ROADMAP
   "Cut or changed".
 
@@ -506,7 +553,9 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  hot functions in ITCM, cache simulating melonDS, CPU profile tools
+(this)  online freezes: patched dswifi, camera search limited; tocard.sh
+f99ca55 loading pauses don't count as ping, cockpit file parsed at startup
+5d5c604 hot functions in ITCM, cache simulating melonDS, CPU profile tools
 9dfffb0 polygon limit: fewer trail polygons, no invisible minimap lines; lag in the profile log
 11b7bde trails in fixed point, skipped behind the camera
 de1d9ec sparks in fixed point, renderer built -O2 ARM, time per part of the picture

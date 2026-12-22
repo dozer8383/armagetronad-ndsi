@@ -3,10 +3,11 @@
 #   libxml2 2.13.8    -> deps/libxml2-arm9/{include,lib}   (maps, cockpit files)
 #   protobuf 3.21.12  -> deps/protobuf-arm9/libprotobuf.a  (network messages)
 #                        deps/protoc-host/protoc           (generator, see genproto.sh)
+#   dswifi 2.0.2 + fixes -> deps/dswifi/{include,lib}     (ds-port/patches)
 # All ARM9, Thumb, -Os, single threaded (ds-port/include/compat/pthread.h,
 # nds_mutex.h). Boost is used header-only from the host's /usr/include/boost.
 #
-# usage: ds-port/tools/build_deps.sh [libxml2|protobuf|protoc]...   (default: all)
+# usage: ds-port/tools/build_deps.sh [libxml2|protobuf|protoc|dswifi]...   (default: all)
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DEPS=$ROOT/ds-port/deps
@@ -22,6 +23,7 @@ OPT="-Os -ffunction-sections -fdata-sections"
 
 LIBXML_VER=2.13.8
 PB_VER=3.21.12
+DSWIFI_VER=2.0.2
 
 fetch() { # url file
     [ -f "$2" ] && return 0
@@ -105,7 +107,19 @@ build_boost() {
     echo "boost: $(grep -m1 'define BOOST_LIB_VERSION' boost-include/boost/version.hpp)"
 }
 
-[ $# -gt 0 ] || set -- boost libxml2 protobuf protoc
+build_dswifi() {
+    # ARM9 library only; the ARM7 side is part of BlocksDS' prebuilt core
+    [ -d dswifi-src ] || git clone -q --depth 1 -b v$DSWIFI_VER-blocks https://codeberg.org/blocksds/dswifi.git dswifi-src
+    git -C dswifi-src checkout -q -f v$DSWIFI_VER-blocks
+    git -C dswifi-src apply "$ROOT/ds-port/patches/dswifi-$DSWIFI_VER-threads.patch"
+    make -C dswifi-src -f Makefile.arm9 ENABLE_LWIP=1 -j"$(nproc)" > dswifi-build.log 2>&1
+    rm -rf dswifi && mkdir -p dswifi/lib
+    cp -r dswifi-src/include dswifi/
+    cp dswifi-src/lib/libdswifi9.a dswifi/lib/
+    echo "dswifi: $(ls -la dswifi/lib/libdswifi9.a | awk '{print $5}') bytes"
+}
+
+[ $# -gt 0 ] || set -- boost libxml2 protobuf protoc dswifi
 for what in "$@"; do
     "build_$what"
 done

@@ -1002,6 +1002,14 @@ public:
         if ( recursion < 0 || hardRecursion < 0 )
             return;
 
+#ifdef __NDS__
+        // Every branch of the walls is followed, so in a dense knot of trails
+        // the work explodes (seen: 760000 calls, the game stood still for 30 s).
+        // Usually it's one or two walls per ray.
+        if ( --wallsLeft_ < 0 )
+            return;
+#endif
+
         static int count = 0;
         count ++;
         if ( count == 35390 )
@@ -1139,6 +1147,9 @@ public:
         return eContinue;
     }
     bool moved_; //!< flag indicating that the camera position was moved
+#ifdef __NDS__
+    int wallsLeft_ = 64; //!< number of walls LookAround may still look at
+#endif
 
     inline eCameraSensor & SetZLimit( REAL const & zLimit );	   //!< Sets height limit of walls to consider blockers
     inline REAL const & GetZLimit( void ) const;	               //!< Gets height limit of walls to consider blockers

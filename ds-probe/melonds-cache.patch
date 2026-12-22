@@ -9,9 +9,11 @@ Environment:
   MELON_PROFILE=file   exact CPU profile every 5 emulated seconds (cacheprof.py)
   MELON_MISS=150       cache misses cost 1.5 times as much
   MELON_HEAPWATCH=...  reports a damaged lwIP timer list (see ARM.cpp)
+  MELON_THREADWATCH=... reports functions running in two threads at once and
+                       dumps the main stack when no frame ends for 8 s
 
 diff --git a/src/ARM.cpp b/src/ARM.cpp
-index 3937a99..610c349 100644
+index 3937a99..07c759f 100644
 --- a/src/ARM.cpp
 +++ b/src/ARM.cpp
 @@ -1,3 +1,5 @@
@@ -29,7 +31,7 @@ index 3937a99..610c349 100644
          }
  
          CPSR |= 0x20;
-@@ -589,6 +591,127 @@ void ARM::CheckGdbIncoming()
+@@ -589,6 +591,200 @@ void ARM::CheckGdbIncoming()
      GdbCheckA();
  }
  
@@ -119,6 +121,79 @@ index 3937a99..610c349 100644
 +    }
 +}
 +
++// ---- thread watch ----
++// MELON_THREADWATCH=active,swap,entry[,entry...] (hex): address of libnds'
++// cothread_active, entry of SDL_GL_SwapWindow, and entries of functions that
++// must never run in two threads at once (lwIP's timer list). Reports overlaps to
++// stderr, and dumps the main thread's stack if no frame ends for 8 seconds.
++static u32 TWActive = 0, TWSwap = 0, TWEntry[8];
++static int TWEntries = 0;
++static struct { u32 LR, SP, Thread, Entry; } TWInside[32];
++static int TWDepth = 0;
++static unsigned TWCalls = 0, TWOverlaps = 0, TWFrames = 0;
++static u64 TWLastFrame = 0;
++static bool ThreadWatchOn = []()
++{
++    const char* e = getenv("MELON_THREADWATCH");
++    int n = 0;
++    if (!e || sscanf(e, "%x,%x%n", &TWActive, &TWSwap, &n) != 2) return false;
++    for (e += n; TWEntries < 8 && sscanf(e, ",%x%n", &TWEntry[TWEntries], &n) == 1; e += n) TWEntries++;
++    return true;
++}();
++
++static u32 WatchRead(ARMv5* cpu, u32 addr)
++{
++    if ((addr & cpu->DTCMMask) == cpu->DTCMBase) return *(u32*)&cpu->DTCM[addr & (DTCMPhysicalSize - 1) & ~3];
++    return *(u32*)&cpu->NDS.MainRAM[addr & cpu->NDS.MainRAMMask & ~3];
++}
++
++static void ThreadWatch(ARMv5* cpu, u32 pc)
++{
++    for (int i = TWDepth - 1; i >= 0; i--)
++        if (pc == (TWInside[i].LR & ~1) && cpu->R[13] == TWInside[i].SP)
++        {
++            for (int j = i; j < TWDepth - 1; j++) TWInside[j] = TWInside[j + 1];
++            TWDepth--;
++            break;
++        }
++    for (int k = 0; k < TWEntries; k++)
++        if (pc == TWEntry[k])
++        {
++            u32 thread = WatchRead(cpu, TWActive);
++            TWCalls++;
++            for (int i = 0; i < TWDepth; i++)
++                if (TWInside[i].Thread != thread)
++                {
++                    if (++TWOverlaps <= 5)
++                        fprintf(stderr, "THREADWATCH overlap at %llu ms: thread %08X enters %08X (LR %08X) while thread %08X is in %08X (LR %08X)\n",
++                                (unsigned long long)(cpu->NDS.ARM9Timestamp / 134056), thread, pc, cpu->R[14], TWInside[i].Thread, TWInside[i].Entry, TWInside[i].LR);
++                    break;
++                }
++            if (TWDepth < 32) TWInside[TWDepth++] = {cpu->R[14], cpu->R[13], thread, pc};
++        }
++    if (pc == TWSwap)
++    {
++        TWLastFrame = cpu->NDS.ARM9Timestamp;
++        if (++TWFrames % 500 == 0)
++        {
++            fprintf(stderr, "THREADWATCH %llu s, %u frames, %u calls, %u overlaps\n", (unsigned long long)(TWLastFrame / 134056000), TWFrames, TWCalls, TWOverlaps);
++            fflush(stderr);
++        }
++    }
++    else if (TWFrames > 300 && TWLastFrame && cpu->NDS.ARM9Timestamp - TWLastFrame > 134056000ull * 8)
++    {
++        fprintf(stderr, "THREADWATCH no frame for 8 s at %llu s, frame %u, %u overlaps; pc %08X, thread %08X; code addresses on the main stack:", (unsigned long long)(TWLastFrame / 134056000), TWFrames, TWOverlaps, pc, WatchRead(cpu, TWActive));
++        for (u32 q = cpu->DTCMBase; q < cpu->DTCMBase + DTCMPhysicalSize; q += 4)
++        {
++            u32 v = WatchRead(cpu, q);
++            if ((v >= 0x02000800 && v < 0x02230000 && (v & 1)) || (v >= 0x01FF0000 && v < 0x01FF8000)) fprintf(stderr, " %X:%X", q & 0x3FFF, v);
++        }
++        fprintf(stderr, "\n");
++        fflush(stderr);
++        TWLastFrame = 0; // once
++    }
++}
++
 +// ---- exact profile: cycles and misses per instruction address ----
 +// MELON_PROFILE=file: writes file.0, file.1, ... every 5 emulated seconds, each
 +// for that period: records of 5 u32 (address, count, cycles, code miss cycles,
@@ -157,17 +232,18 @@ index 3937a99..610c349 100644
  template <CPUExecuteMode mode>
  void ARMv5::Execute()
  {
-@@ -657,6 +780,9 @@ void ARMv5::Execute()
+@@ -657,6 +853,10 @@ void ARMv5::Execute()
          else
  #endif
          {
 +            const u32 profileAddr = R[15] - ((CPSR & 0x20) ? 2 : 4);
 +            StallI = StallD = 0;
 +            if (HeapWatchOn) HeapWatch(this, profileAddr);
++            if (ThreadWatchOn) ThreadWatch(this, profileAddr);
              if (CPSR & 0x20) // THUMB
              {
                  if constexpr (mode == CPUExecuteMode::InterpreterGDB)
-@@ -714,6 +840,22 @@ void ARMv5::Execute()
+@@ -714,6 +914,22 @@ void ARMv5::Execute()
              }*/
              if (IRQ) TriggerIRQ();
  

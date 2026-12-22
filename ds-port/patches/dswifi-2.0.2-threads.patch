@@ -1,0 +1,549 @@
+DSWiFi 2.0.2 with these later commits (upstream master, December 2026), ARM9 side:
+  746c410 lwip: Improve multithreading support
+  3a203a4 lwip: Disable interrupts properly when manipulating mailboxes
+  8467cfe lwip: Fix some error checks in mailbox helpers
+  6fcebc7 ipc: Add compiler memory barriers
+In 2.0.2 two threads go through lwIP's timer list without a lock and can
+interrupt each other: online games froze after a few minutes. Not needed any
+more with a BlocksDS release that has them (delete deps/dswifi and this file).
+
+diff --git a/source/arm9/ipc.c b/source/arm9/ipc.c
+index 75e6e82..224302a 100644
+--- a/source/arm9/ipc.c
++++ b/source/arm9/ipc.c
+@@ -49,6 +49,17 @@ static int Wifi_Update_Thread(void *arg)
+ {
+     (void)arg;
+ 
++#ifdef DSWIFI_ENABLE_LWIP
++    uint32_t initialize_lwip = (uint32_t)arg;
++
++    if (initialize_lwip)
++    {
++        int ret = wifi_lwip_init();
++        if (ret < 0)
++            libndsCrash(__func__);
++    }
++#endif // DSWIFI_ENABLE_LWIP
++
+     while (1)
+     {
+         if (!dswifi_running)
+@@ -71,6 +82,10 @@ static int Wifi_Update_Thread(void *arg)
+         // Should we yield for IRQ_TIMER(LIBNDS_DEFAULT_TIMER_WIFI) instead?
+     }
+ 
++#ifdef DSWIFI_ENABLE_LWIP
++    wifi_lwip_deinit();
++#endif
++
+     return 0;
+ }
+ 
+@@ -147,16 +162,6 @@ bool Wifi_InitDefault(unsigned int flags)
+     if (!Wifi_InitIPC(flags))
+         return false;
+ 
+-#ifdef DSWIFI_ENABLE_LWIP
+-    bool initialize_lwip = (flags & WIFI_LOCAL_ONLY) ? false : true;
+-
+-    if (initialize_lwip)
+-    {
+-        if (wifi_lwip_init() != 0)
+-            return false;
+-    }
+-#endif
+-
+     // Clear FIFO queue
+     while (fifoCheckValue32(FIFO_DSWIFI))
+         fifoGetValue32(FIFO_DSWIFI);
+@@ -166,15 +171,20 @@ bool Wifi_InitDefault(unsigned int flags)
+ 
+     dswifi_running = true;
+ 
++#ifdef DSWIFI_ENABLE_LWIP
++    uint32_t initialize_lwip = (flags & WIFI_LOCAL_ONLY) ? false : true;
++#else
++    uint32_t initialize_lwip = false;
++#endif
++
++    // Increase the priority of this thread so that it always runs before
++    // main(), which has priority 0
+     // TODO: Do we really need 8 KB for this stack?
+-    cothread_t thread_id = cothread_create(Wifi_Update_Thread, NULL, 8 * 1024,
+-                                           COTHREAD_DETACHED);
++    cothread_t thread_id = cothread_create_priority(Wifi_Update_Thread, (void*)initialize_lwip,
++                                                    8 * 1024, 32, COTHREAD_DETACHED);
+     if (thread_id == -1)
+         libndsCrash("DSWiFi thread creation failed");
+ 
+-    // Increase the priority of this thread so that it always runs before
+-    // main(), which has priority 0
+-    cothread_set_priority(thread_id, 32);
+ 
+     if (flags & WFC_CONNECT)
+     {
+@@ -218,11 +228,6 @@ bool Wifi_Deinit(void)
+     while (WifiData->flags7 & WFLAG_ARM7_ACTIVE)
+         cothread_yield_irq(IRQ_VBLANK);
+ 
+-#ifdef DSWIFI_ENABLE_LWIP
+-    if (wifi_lwip_enabled)
+-        wifi_lwip_deinit();
+-#endif
+-
+     // Free the pointer in main RAM, not the one in the uncached mirror
+     free(WifiDataCached);
+     WifiDataCached = NULL;
+@@ -430,6 +435,8 @@ int Wifi_TxBufferAllocBuffer(size_t total_size)
+             // Write the stop marker before we write the wrap marker
+             write_u32(txbufData + 0, 0);
+ 
++            COMPILER_MEMORY_BARRIER();
++
+             write_u32(txbufData + write_idx, WIFI_SIZE_WRAP);
+             write_idx = 0;
+         }
+diff --git a/source/arm9/lwip/include/arch/sys_arch.h b/source/arm9/lwip/include/arch/sys_arch.h
+index 4aeb776..3b97cf8 100644
+--- a/source/arm9/lwip/include/arch/sys_arch.h
++++ b/source/arm9/lwip/include/arch/sys_arch.h
+@@ -18,4 +18,12 @@ typedef uint32_t sys_mbox_t;
+ typedef cothread_t sys_thread_t;
+ typedef comutex_t sys_mutex_t;
+ 
++void sys_mark_tcpip_thread(void);
++#define LWIP_MARK_TCPIP_THREAD()   sys_mark_tcpip_thread()
++
++void sys_lock_tcpip_core(void);
++#define LOCK_TCPIP_CORE()          sys_lock_tcpip_core()
++void sys_unlock_tcpip_core(void);
++#define UNLOCK_TCPIP_CORE()        sys_unlock_tcpip_core()
++
+ #endif // __ARCH_SYS_ARCH_H__
+diff --git a/source/arm9/lwip/include/lwipopts.h b/source/arm9/lwip/include/lwipopts.h
+index a2c4f7e..decab16 100644
+--- a/source/arm9/lwip/include/lwipopts.h
++++ b/source/arm9/lwip/include/lwipopts.h
+@@ -40,6 +40,14 @@
+ // Don't duplicate htons/htonl
+ #define LWIP_DONT_PROVIDE_BYTEORDER_FUNCTIONS	1
+ 
++// Multithreading options
++// ======================
++
++#define LWIP_TCPIP_CORE_LOCKING    1
++
++void sys_check_core_locking(void);
++#define LWIP_ASSERT_CORE_LOCKED()  sys_check_core_locking()
++
+ // Memory pool settings
+ // ====================
+ 
+@@ -65,7 +73,6 @@
+ // IP settings
+ // ===========
+ 
+-// Only enable IPv4 for now
+ #define LWIP_IPV4                   1
+ #define LWIP_IPV6                   1
+ 
+diff --git a/source/arm9/lwip/netif.c b/source/arm9/lwip/netif.c
+index 35c49cb..5927847 100644
+--- a/source/arm9/lwip/netif.c
++++ b/source/arm9/lwip/netif.c
+@@ -15,6 +15,7 @@
+ #include <dswifi9.h>
+ 
+ #include "arm9/lwip/lwip_nds.h"
++#include "arm9/lwip/sys.h"
+ #include "arm9/wifi_arm9.h"
+ 
+ #include "lwip/init.h"
+@@ -145,11 +146,13 @@ void dswifi_send_data_to_lwip(void *data, u32 len)
+ 
+     // If it doesn't return ERR_OK it means that the packet wasn't handled and
+     // we need to free it ourselves.
++    sys_lock_tcpip_core();
+     if (dswifi_netif.input(p, &dswifi_netif) != ERR_OK)
+         pbuf_free(p);
++    sys_unlock_tcpip_core();
+ }
+ 
+-err_t dswifi_init_fn(struct netif *netif)
++static err_t dswifi_init_fn(struct netif *netif)
+ {
+     netif->output = etharp_output; // High level output callbacks
+     netif->output_ip6 = ethip6_output;
+@@ -242,7 +245,10 @@ static void wifi_set_manual_ip(u32 ip_addr, u32 netmask, u32 gw)
+         return;
+ 
+     netifapi_dhcp_stop(&dswifi_netif);
++
++    sys_lock_tcpip_core();
+     dhcp6_disable(&dswifi_netif);
++    sys_unlock_tcpip_core();
+ 
+     ip4_addr_t new_ip_addr, new_netmask, new_gateway;
+ 
+@@ -450,7 +456,10 @@ void wifi_netif_set_up(void)
+     if (dswifi_use_dhcp)
+     {
+         netifapi_dhcp_start(&dswifi_netif);
++
++        sys_lock_tcpip_core();
+         dhcp6_enable_stateless(&dswifi_netif);
++        sys_unlock_tcpip_core();
+     }
+ }
+ 
+@@ -468,6 +477,14 @@ void wifi_netif_set_down(void)
+     netifapi_netif_set_link_down(&dswifi_netif);
+ }
+ 
++void wifi_lwip_update(void)
++{
++    if (WifiData->curMode == WIFIMODE_CONNECTED)
++        wifi_netif_set_up();
++    else
++        wifi_netif_set_down();
++}
++
+ void wifi_lwip_deinit(void)
+ {
+     // Deinitialize the timer initialized in sys_init()
+diff --git a/source/arm9/lwip/rx_tx.c b/source/arm9/lwip/rx_tx.c
+index dedeea5..de7d413 100644
+--- a/source/arm9/lwip/rx_tx.c
++++ b/source/arm9/lwip/rx_tx.c
+@@ -134,6 +134,8 @@ static int Wifi_NTR_TransmitFunctionLink(const void *src, size_t size)
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_DATA);
+@@ -216,6 +218,8 @@ TWL_CODE static int Wifi_TWL_TransmitFunctionLink(const void *src, size_t size)
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, sizeof(tx_header) + data_size);
+diff --git a/source/arm9/lwip/sys.c b/source/arm9/lwip/sys.c
+index d321b7d..3e95f63 100644
+--- a/source/arm9/lwip/sys.c
++++ b/source/arm9/lwip/sys.c
+@@ -29,24 +29,6 @@ sys_thread_t sys_thread_new(const char *name, lwip_thread_fn thread, void *arg,
+     return ret;
+ }
+ 
+-void wifi_lwip_update(void)
+-{
+-    if (wifi_lwip_enabled)
+-    {
+-        if (WifiData->curMode == WIFIMODE_CONNECTED)
+-        {
+-            wifi_netif_set_up();
+-
+-            // Only update lwIP when we're connected to the access point.
+-            sys_check_timeouts();
+-        }
+-        else
+-        {
+-            wifi_netif_set_down();
+-        }
+-    }
+-}
+-
+ static void my_sys_counter(void)
+ {
+     wifi_sys_ms_counter++;
+@@ -93,9 +75,18 @@ static sys_mbox_internal *dswifi_mbox[MBOX_NUMBER];
+ 
+ err_t sys_mbox_new(sys_mbox_t *mbox, int size)
+ {
+-    if (mbox == NULL)
++    if ((mbox == NULL) || (size == 0))
+         return ERR_MEM;
+ 
++    sys_mbox_internal *m = malloc(sizeof(sys_mbox_internal) + sizeof(uintptr_t) * size);
++    if (m == NULL)
++    {
++        *mbox = 0;
++        return ERR_MEM;
++    }
++
++    uint32_t old_cpsr = cpsrCriticalSectionStart();
++
+     int chosen = -1;
+     for (int i = 0; i < MBOX_NUMBER; i++)
+     {
+@@ -106,12 +97,9 @@ err_t sys_mbox_new(sys_mbox_t *mbox, int size)
+         }
+     }
+     if (chosen == -1)
+-        return ERR_MEM;
+-
+-    sys_mbox_internal *m = malloc(sizeof(sys_mbox_internal) + sizeof(uintptr_t) * size);
+-    if (m == NULL)
+     {
+-        *mbox = 0;
++        free(m);
++        cpsrCriticalSectionEnd(old_cpsr);
+         return ERR_MEM;
+     }
+ 
+@@ -123,6 +111,8 @@ err_t sys_mbox_new(sys_mbox_t *mbox, int size)
+ 
+     *mbox = MBOX_MAGIC | chosen;
+ 
++    cpsrCriticalSectionEnd(old_cpsr);
++
+     return ERR_OK;
+ }
+ 
+@@ -134,7 +124,7 @@ static sys_mbox_internal *get_mbox(sys_mbox_t value)
+     if (magic != MBOX_MAGIC)
+         return NULL;
+ 
+-    if (index > MBOX_NUMBER)
++    if (index >= MBOX_NUMBER)
+         return NULL;
+ 
+     return dswifi_mbox[index];
+@@ -144,7 +134,7 @@ err_t sys_mbox_trypost(sys_mbox_t *mbox, void *msg)
+ {
+     err_t ret = ERR_OK;
+ 
+-    int oldIME = enterCriticalSection();
++    uint32_t old_cpsr = cpsrCriticalSectionStart();
+ 
+     sys_mbox_internal *m = get_mbox(*mbox);
+ 
+@@ -169,12 +159,12 @@ err_t sys_mbox_trypost(sys_mbox_t *mbox, void *msg)
+         }
+     }
+ 
+-    leaveCriticalSection(oldIME);
+-
+     // Wake up all threads using this mailbox, even if we fail to add a new
+     // entry to the mailbox.
+     cothread_send_signal((uintptr_t)mbox);
+ 
++    cpsrCriticalSectionEnd(old_cpsr);
++
+     return ret;
+ }
+ 
+@@ -185,6 +175,8 @@ err_t sys_mbox_trypost_fromisr(sys_mbox_t *mbox, void *msg)
+ 
+ void sys_mbox_post(sys_mbox_t *mbox, void *msg)
+ {
++    uint32_t old_cpsr = cpsrCriticalSectionStart();
++
+     while (1)
+     {
+         err_t err = sys_mbox_trypost(mbox, msg);
+@@ -200,13 +192,15 @@ void sys_mbox_post(sys_mbox_t *mbox, void *msg)
+         // post the message again.
+         cothread_yield_signal((uintptr_t)mbox);
+     }
++
++    cpsrCriticalSectionEnd(old_cpsr);
+ }
+ 
+ u32_t sys_arch_mbox_tryfetch(sys_mbox_t *mbox, void **msg)
+ {
+     u32_t ret = 0;
+ 
+-    int oldIME = enterCriticalSection();
++    uint32_t old_cpsr = cpsrCriticalSectionStart();
+ 
+     sys_mbox_internal *m = get_mbox(*mbox);
+ 
+@@ -234,11 +228,11 @@ u32_t sys_arch_mbox_tryfetch(sys_mbox_t *mbox, void **msg)
+         }
+     }
+ 
+-    leaveCriticalSection(oldIME);
+-
+     // Wake up all threads using this mailbox even if the mailbox was empty.
+     cothread_send_signal((uintptr_t)mbox);
+ 
++    cpsrCriticalSectionEnd(old_cpsr);
++
+     return ret;
+ }
+ 
+@@ -273,25 +267,22 @@ u32_t sys_arch_mbox_fetch(sys_mbox_t *mbox, void **msg, u32_t timeout)
+ 
+ void sys_mbox_free(sys_mbox_t *mbox)
+ {
++    uint32_t old_cpsr = cpsrCriticalSectionStart();
++
+     unsigned int index = *mbox & 0xFF;
+     unsigned int magic = *mbox & 0xFFFFFF00;
+ 
+-    if (magic != MBOX_MAGIC)
+-        return;
+-
+-    if (index > MBOX_NUMBER)
+-        return;
++    if ((magic != MBOX_MAGIC) || (index >= MBOX_NUMBER))
++        libndsCrash("mbox free invalid");
+ 
+-    int oldIME = enterCriticalSection();
++    if (dswifi_mbox[index] == NULL)
++        libndsCrash("mbox free empty");
+ 
+-    if (dswifi_mbox[index] != NULL)
+-    {
+-        free(dswifi_mbox[index]);
+-        dswifi_mbox[index] = NULL;
+-        *mbox = 0; // Invalidate handle
+-    }
++    free(dswifi_mbox[index]);
++    dswifi_mbox[index] = NULL;
++    *mbox = 0; // Invalidate handle
+ 
+-    leaveCriticalSection(oldIME);
++    cpsrCriticalSectionEnd(old_cpsr);
+ }
+ 
+ int sys_mbox_valid(sys_mbox_t *mbox)
+@@ -414,4 +405,47 @@ void sys_sem_set_invalid(sys_sem_t *sem)
+     (void)sem;
+ }
+ 
++// ============================================================================
++
++static cothread_t lwip_core_lock_holder_thread_id;
++
++void sys_lock_tcpip_core(void)
++{
++    sys_mutex_lock(&lock_tcpip_core);
++    lwip_core_lock_holder_thread_id = cothread_get_current();
++}
++
++void sys_unlock_tcpip_core(void)
++{
++    lwip_core_lock_holder_thread_id = 0;
++    sys_mutex_unlock(&lock_tcpip_core);
++}
++
++static cothread_t lwip_tcpip_thread_id;
++
++void sys_mark_tcpip_thread(void)
++{
++    lwip_tcpip_thread_id = cothread_get_current();
++}
++
++void sys_check_core_locking(void)
++{
++    // Make sure we aren't in an interrupt context
++    if ((getCPSR() & CPSR_MODE_MASK) != CPSR_MODE_SYSTEM)
++        libndsCrash("Locking core from IRQ");
++
++    // Only check the lock if the TCP/IP thread is running
++    if (lwip_tcpip_thread_id != 0)
++    {
++        if (lwip_core_lock_holder_thread_id == 0)
++            libndsCrash("Core lock empty");
++
++        // Check that the current thread is the one that owns the core lock
++        cothread_t current_thread_id = cothread_get_current();
++
++        if (current_thread_id != lwip_core_lock_holder_thread_id)
++            libndsCrash("Core lock not acquired");
++    }
++}
++
+ #endif // DSWIFI_ENABLE_LWIP
+diff --git a/source/arm9/lwip/sys.h b/source/arm9/lwip/sys.h
+new file mode 100644
+index 0000000..c29589a
+--- /dev/null
++++ b/source/arm9/lwip/sys.h
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: MIT
++//
++// Copyright (C) 2025-2026 Antonio Niño Díaz
++
++#ifndef LWIP_SYS_H__
++#define LWIP_SYS_H__
++
++#ifdef DSWIFI_ENABLE_LWIP
++
++void sys_lock_tcpip_core(void);
++void sys_unlock_tcpip_core(void);
++
++#endif // DSWIFI_ENABLE_LWIP
++
++#endif // LWIP_SYS_H__
+diff --git a/source/arm9/ntr/beacon.c b/source/arm9/ntr/beacon.c
+index bf7ebb9..02b2f54 100644
+--- a/source/arm9/ntr/beacon.c
++++ b/source/arm9/ntr/beacon.c
+@@ -209,6 +209,8 @@ int Wifi_BeaconStart(const char *ssid, u32 game_id)
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_BEACON);
+diff --git a/source/arm9/ntr/rx_tx_queue.c b/source/arm9/ntr/rx_tx_queue.c
+index 28f3ab2..07132da 100644
+--- a/source/arm9/ntr/rx_tx_queue.c
++++ b/source/arm9/ntr/rx_tx_queue.c
+@@ -78,6 +78,8 @@ int Wifi_RawTxFrame(size_t data_size, u16 rate, const void *data_src)
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_DATA);
+@@ -164,6 +166,8 @@ int Wifi_MultiplayerHostCmdTxFrame(const void *data_src, size_t data_size)
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_CMD);
+@@ -252,6 +256,8 @@ int Wifi_MultiplayerClientReplyTxFrame(const void *data_src, size_t data_size)
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_REPLY);
+@@ -339,6 +345,8 @@ int Wifi_MultiplayerHostToClientDataTxFrame(int aid, const void *data_src, size_
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_DATA);
+@@ -427,6 +435,8 @@ int Wifi_MultiplayerClientToHostDataTxFrame(const void *data_src, size_t data_si
+ 
+     WifiData->txbufWrite = write_idx;
+ 
++    COMPILER_MEMORY_BARRIER();
++
+     // Now that the packet is finished, write real size of data without padding
+     // or the size of the size tags
+     write_u32(txbufData + size_idx, frame_size | WFLAG_SEND_AS_DATA);

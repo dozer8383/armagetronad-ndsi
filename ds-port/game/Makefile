@@ -1,7 +1,7 @@
 # Armagetron Advanced for the Nintendo DSi (BlocksDS)
 #
 # Prerequisites (outputs are not in git):
-#   ds-port/tools/build_deps.sh   boost headers, libxml2, protobuf (ARM9), protoc
+#   ds-port/tools/build_deps.sh   boost headers, libxml2, protobuf (ARM9), protoc, dswifi
 #   ds-port/tools/genproto.sh     network message sources -> ds-port/gen/protobuf
 #   build-host/                   a configured desktop build tree; supplies the
 #                                 generated tUniversalVariables.h and vParser.cpp
@@ -60,7 +60,8 @@ LIBS		:= -lxml2 -lprotobuf -ldswifi9 -lmm9 -lnds9d
 else
 LIBS		:= -lxml2 -lprotobuf -ldswifi9 -lmm9 -lnds9
 endif
-LIBDIRS		:= $(DEPS)/libxml2-arm9 $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/maxmod
+# (dswifi: BlocksDS' version with fixes for freezes, see ds-port/patches)
+LIBDIRS		:= $(DEPS)/libxml2-arm9 $(DEPS)/dswifi $(BLOCKSDS)/libs/maxmod
 LDFLAGS		:= -L$(DEPS)/protobuf-arm9 -Wl,--wrap=sqrtf
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
@@ -96,7 +97,7 @@ $(SOFTFLOAT_OBJS): Makefile
 # itcm.txt lists them; ds-port/tools/itcm.py chooses them from a profile. If the
 # linker says that region itcm overflowed, take some out.
 ITCM_STAMP	:= $(BUILDDIR)/itcm.stamp
-$(ELF): $(ITCM_STAMP)
+$(ELF): $(ITCM_STAMP) $(DSPORT)/deps/dswifi/lib/libdswifi9.a
 $(ITCM_STAMP): $(filter-out $(SOFTFLOAT_OBJS),$(OBJS)) itcm.txt $(DSPORT)/tools/itcm.py
 	@echo "  ITCM    itcm.txt"
 	$(V)python3 $(DSPORT)/tools/itcm.py apply itcm.txt $(filter %.o,$^) && touch $@
