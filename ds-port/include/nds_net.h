@@ -20,6 +20,8 @@ bool nds_NetConnected( void );
 
 /* Short state for the status row ("wifi ok", "wifi ...", ...). */
 char const * nds_NetTag( void );
+// packets that arrived but were dropped because the receive queue was full
+unsigned nds_NetPacketsLost( void );
 
 #ifdef __cplusplus
 }

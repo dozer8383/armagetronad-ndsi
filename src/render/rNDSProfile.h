@@ -64,6 +64,15 @@ private:
 #define NDS_PROFILE_CAT( a, b ) NDS_PROFILE_CAT2( a, b )
 #define NDS_PROFILE( bucket ) ndsProfScope NDS_PROFILE_CAT( ndsProfScope_, __LINE__ )( bucket )
 
+// Lag of the other players as drawn (the lag-o-meter), for the profile log.
+struct ndsLagState
+{
+    float sum;      // seconds, added up per cycle and frame
+    unsigned count;
+    float ping;     // seconds, to the server
+};
+extern ndsLagState nds_lag;
+
 // polygons and time per part of the picture (same nesting rule). Independent
 // of the buckets above: most of it is in NDS_PROF_DRAW, the last three are not.
 enum ndsPolyBucket

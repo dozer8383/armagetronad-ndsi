@@ -1104,20 +1104,13 @@ static const bool sg_renderBulkQuads = true;
 #endif
 
 #ifdef __NDS__
-// DS texture coordinates are 12.4 fixed point (+-2048 texels, 16 repeats of
+// ---- drawing walls on the DS, see sg_ndsBeginWalls() in gWall.h ----
+//
+// Texture coordinates are 12.4 fixed point there (+-2048 texels, 32 repeats of
 // the 128 texel wall texture). ta/te count the distance the cycle travelled
-// (1 per SEGLEN), so they leave that range a few seconds into a round and
-// the wall's texture garbles/disappears. Each quad gets coordinates shifted
-// by whole repeats to start near 0, and long walls are split.
-static const REAL sg_ndsMaxWallRepeats = 12;
-
-static inline REAL sg_ndsTexShift( REAL ta )
-{
-    return REAL( floor( ta ) );
-}
-
-// ---- walls outside of display lists, see sg_ndsBeginWalls() in gWall.h ----
-
+// (1 per SEGLEN), so they leave that range a few seconds into a round. Each
+// quad gets coordinates shifted by whole repeats to start at the lower end of
+// the range, and longer walls are split.
 namespace
 {
 
@@ -1229,10 +1222,11 @@ public:
         if ( whiteLines_ )
             v[0].color = v[1].color = 0x7fff;
 
-        // split it for the texture coordinates' range, see sg_ndsMaxWallRepeats
+        // split it for the range of the texture coordinates (see above)
         int tex = toFixed( ta );
         int const length = int( unsigned( toFixed( te ) ) - unsigned( tex ) );
-        int const maxLength = int( sg_ndsMaxWallRepeats ) << 16;
+        int const range = texW_ > 0 ? 2048 / texW_ : 16; // repeats on each side of 0
+        int const maxLength = ( 2 * range - 2 ) << 16;
         int const pieces = length <= maxLength ? 1 : ( length - 1 ) / maxLength + 1;
         int stepX = endX - x, stepY = endY - y, stepTex = length, stepAhead = endAhead - ahead;
         if ( pieces > 1 )
@@ -1251,7 +1245,8 @@ public:
             int const nextAhead = last ? endAhead : ahead + stepAhead;
             if ( ahead >= 0 || nextAhead >= 0 )
             {
-                int const u = TexU( tex & 0xffff ), nextU = TexU( ( tex & 0xffff ) + stepTex );
+                int const start = ( tex & 0xffff ) - ( range << 16 );
+                int const u = TexU( start ), nextU = TexU( start + stepTex );
                 v = NextQuad();
                 Set( v[0], x, y, 0, u, bottomV, color, 31 );
                 Set( v[1], x, y, height, u, 0, color, 31 );
@@ -1401,25 +1396,6 @@ void sg_ndsEndWalls()
 #endif
 
 void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL te,REAL r,REAL g,REAL b,REAL a, gWallRenderMode mode ){
-#ifdef __NDS__
-    if ( mode != gWallRenderMode_Both && fabs( te - ta ) > sg_ndsMaxWallRepeats )
-    {
-        int pieces = int( ceil( fabs( te - ta ) / sg_ndsMaxWallRepeats ) );
-        for ( int i = 0; i < pieces; ++i )
-        {
-            REAL f0 = REAL( i ) / pieces, f1 = REAL( i + 1 ) / pieces;
-            RenderNormal( p1 + ( p2 - p1 ) * f0, p1 + ( p2 - p1 ) * f1,
-                          ta + ( te - ta ) * f0, ta + ( te - ta ) * f1, r, g, b, a, mode );
-        }
-        return;
-    }
-    if ( mode != gWallRenderMode_Both )
-    {
-        REAL shift = sg_ndsTexShift( ta < te ? ta : te );
-        ta -= shift;
-        te -= shift;
-    }
-#endif
     REAL hfrac=1;
 
     if (bool(cycle_) && !cycle_->Alive() && gCycle::WallsStayUpDelay() >= 0 ){
@@ -1449,14 +1425,9 @@ void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL
     REAL h=1;
 
 #ifdef __NDS__
-    if ( mode == gWallRenderMode_Both )
-    {
-        if ( hfrac > 0 )
-            sg_ndsWallQueue.Straight( p1, p2, ta, te, hfrac, r, g, b, a );
-        return;
-    }
-#endif
-
+    if ( hfrac > 0 )
+        sg_ndsWallQueue.Straight( p1, p2, ta, te, hfrac, r, g, b, a );
+#else
     if (hfrac>0){
         if ( ( mode & gWallRenderMode_Lines && sg_renderBulkLines  ) ){
 
@@ -1500,6 +1471,7 @@ void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL
             glVertex3f(p2.x,p2.y,extrarise);
         }
     }
+#endif
 }
 
 static inline REAL hfunc(REAL x){return 1-(x*x)/2;}
@@ -1551,20 +1523,9 @@ void gNetPlayerWall::RenderBegin(const eCoord &p1,const eCoord &pp2,REAL ta,REAL
     REAL h=1;
 
 #ifdef __NDS__
-    if ( mode == gWallRenderMode_Both )
-    {
-        sg_ndsWallQueue.Fading( p1, p2, ta, te, ra, re, hfrac, r, g, b, a,
-                                cycle_->PredictPosition() - cycle_->dir*REAL(gCYCLE_LEN), cycle_->dir, cycle_->skew );
-        return;
-    }
-    {
-        // see RenderNormal (this part is short, gBEG_LEN)
-        REAL shift = sg_ndsTexShift( ta < te ? ta : te );
-        ta -= shift;
-        te -= shift;
-    }
-#endif
-
+    sg_ndsWallQueue.Fading( p1, p2, ta, te, ra, re, hfrac, r, g, b, a,
+                            cycle_->PredictPosition() - cycle_->dir*REAL(gCYCLE_LEN), cycle_->dir, cycle_->skew );
+#else
     eCoord ppos=cycle_->PredictPosition() - cycle_->dir*REAL(gCYCLE_LEN);
 
     if( !good(ppos.x) || !good(ppos.y) ||
@@ -1642,6 +1603,7 @@ void gNetPlayerWall::RenderBegin(const eCoord &p1,const eCoord &pp2,REAL ta,REAL
     // don't mix strips of different wall segments
     RenderEnd();
     sr_CheckGLError();
+#endif
 }
 #endif
 

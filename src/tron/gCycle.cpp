@@ -4298,9 +4298,9 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     }
 
 #ifdef __NDS__
-    if ( !rDisplayList::IsRecording() )
     {
-        sg_ndsBeginWalls( camera );
+        // (what goes into a display list is seen from other places later)
+        sg_ndsBeginWalls( rDisplayList::IsRecording() ? 0 : camera );
         gNetPlayerWall * run = list;
         while( run )
         {
@@ -4310,9 +4310,8 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
             run = next;
         }
         sg_ndsEndWalls();
-        return;
     }
-#endif
+#else
 
     // first, render all lines
     sr_DepthOffset(true);
@@ -4343,6 +4342,7 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     }
 
     RenderEnd();
+#endif
 }
 
 void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * cycle )
@@ -4759,6 +4759,14 @@ void gCycle::Render(const eCamera *cam){
         REAL f=verletSpeed_;
 
         REAL l=Lag();
+#ifdef __NDS__
+        if ( sn_GetNetState() == nCLIENT && Owner() != sn_myNetID )
+        {
+            nds_lag.sum += l;
+            ++nds_lag.count;
+            nds_lag.ping = sn_Connections[0].ping.GetPing();
+        }
+#endif
 
         glPopMatrix();
 

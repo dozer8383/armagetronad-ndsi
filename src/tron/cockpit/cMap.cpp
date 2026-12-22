@@ -390,12 +390,16 @@ void Map::DrawMap(bool rimWalls, bool cycleWalls,
         m_centre.x, m_centre.y, 0, 1};
     glMultMatrixf(r);
     glTranslatef(-m_centre.x,-m_centre.y,0);
+#ifndef __NDS__ // The DS can't draw these: vertices only reach +-8 there, so
+                // all arena coordinates end up in the same corner, and the
+                // lines are too many (one per wall and frame, of 2048).
     if(rimWalls)
         DrawRimWalls(se_rimWalls);
     if(cycleWalls) {
         DrawWalls(sg_netPlayerWallsGridded);
         DrawWalls(sg_netPlayerWalls);
     }
+#endif
     DrawObjects(tCoord((cycleSize * w) / (rw * xscale), (cycleSize * h) / (rh * yscale)));
     glPopMatrix();
     if(m_mode != MODE_STD) {

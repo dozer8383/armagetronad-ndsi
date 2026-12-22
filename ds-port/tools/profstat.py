@@ -58,6 +58,13 @@ def show_parts(rows):
     f = sum(r['frames'] for r in rows)
     print('    picture, ms (polygons): ' + '  '.join(
         f'{p} {sum(r[p] for r in rows) / 1000 / f:.1f} ({sum(r["n_" + p] for r in rows) / f:.0f})' for p in PARTS))
+    if 'kept' in rows[0]:
+        print(f'    hardware kept at most {max(r["kept"] for r in rows)} of 2048 polygons, '
+              f'{max(r["keptvertices"] for r in rows)} of 6144 vertices; full in {sum(r["kept"] >= 2048 or r["keptvertices"] >= 6144 for r in rows)} of {len(rows)} seconds')
+    if 'lag' in rows[0]:
+        lag = [r['lag'] for r in rows if r['lag'] > 0] or [0]
+        print(f'    lag of other players {sum(lag) / len(lag):.0f} ms, at most {max(lag)}; ping {rows[-1]["ping"]} ms; '
+              f'{rows[-1]["rxlost"] - rows[0]["rxlost"]} packets lost to a full queue')
 
 
 def main():

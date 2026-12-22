@@ -697,7 +697,10 @@ static tSettingItem<bool> sr_ndsProfileLogConf( "NDS_PROFILE_LOG", sr_ndsProfile
 
 // appends the profile of the last period to the log file: totals in
 // microseconds (:number of scopes), see rNDSProfile.h for the buckets
-static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, unsigned other, int polygons )
+ndsLagState nds_lag;
+
+static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, unsigned other, int polygons,
+                              int keptPolys, int keptVertices, int overflows )
 {
     static char const * const names[] = { "net", "sim", "draw", "wait", "walls", "cycles", "ai", "camera",
                                           "sensor", "move", "findface", "passedge" };
@@ -709,8 +712,12 @@ static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, 
     FILE * f = fopen( path, "a" );
     if ( !f )
         return;
+    // (walks the heap, slow: every 10 seconds)
+    static unsigned freeHeap = 0, lines = 0;
+    if ( lines++ % 10 == 0 )
+        freeHeap = nds_FreeHeap();
     fprintf( f, "frames %d period %u worst %u polygons %d heap %u other %u", frames, period, worstFrame, polygons,
-             nds_FreeHeap(), other );
+             freeHeap, other );
     for ( int i = 0; i < NDS_PROF_COUNT; ++i )
         fprintf( f, " %s %u:%u", names[i], nds_prof.total[i], nds_prof.count[i] );
     // parts of the picture: microseconds:polygons
@@ -718,6 +725,13 @@ static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, 
     static_assert( sizeof( parts ) / sizeof( parts[0] ) == NDS_POLY_COUNT, "names don't match the buckets" );
     for ( int i = 0; i < NDS_POLY_COUNT; ++i )
         fprintf( f, " %s %u:%u", parts[i], nds_polys.time[i], nds_polys.total[i] );
+    // what the hardware kept of the fullest frame, frames where it ran full
+    fprintf( f, " kept %d keptvertices %d overflows %d", keptPolys, keptVertices, overflows );
+    // milliseconds; packets that arrived but found the receive queue full
+    fprintf( f, " lag %d ping %d rxlost %u", nds_lag.count ? int( nds_lag.sum * 1000 / nds_lag.count ) : 0,
+             int( nds_lag.ping * 1000 ), nds_NetPacketsLost() );
+    nds_lag.sum = 0;
+    nds_lag.count = 0;
     fputc( '\n', f );
     fclose( f );
 }
@@ -745,7 +759,24 @@ void SDL_GL_SwapWindow( SDL_Window * )
     }
     nds_NetPoll();
 
-    NDS_PROFILE( NDS_PROF_WAIT );
+    // What the geometry engine kept of this frame after clipping. The hardware
+    // drops everything beyond 2048 polygons or 6144 vertices.
+    static int keptPolys = 0, keptVertices = 0, overflows = 0; // worst this period
+    if ( sr_ndsProfileLog )
+    {
+        NDS_POLYS( NDS_POLY_GPUWAIT );
+        while ( GFX_STATUS & ( 1 << 27 ) )
+            ;
+        if ( GFX_POLYGON_RAM_USAGE > keptPolys )
+            keptPolys = GFX_POLYGON_RAM_USAGE;
+        if ( GFX_VERTEX_RAM_USAGE > keptVertices )
+            keptVertices = GFX_VERTEX_RAM_USAGE;
+        if ( GFX_CONTROL & GL_POLY_OVERFLOW )
+        {
+            ++overflows;
+            GFX_CONTROL |= GL_POLY_OVERFLOW; // (writing 1 resets it)
+        }
+    }
 
     // Pacing. The swap command below makes the geometry engine hold every
     // command after it until the next vblank, so the CPU doesn't wait here:
@@ -754,6 +785,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
     // frame ahead (and at most 60 fps), a swap waits for a vblank when there
     // was none since the previous one.
     {
+        NDS_PROFILE( NDS_PROF_WAIT );
         // vblank since the last swap: a whole frame passed, or the scanline
         // counter crossed line 192 (the vblank starts there; 263 lines)
         static unsigned lastSwapTime = 0;
@@ -805,7 +837,8 @@ void SDL_GL_SwapWindow( SDL_Window * )
                   nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
                   other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
         if ( sr_ndsProfileLog )
-            sr_ndsLogProfile( frames, period, worstFrame, other, sentSum );
+            sr_ndsLogProfile( frames, period, worstFrame, other, sentSum, keptPolys, keptVertices, overflows );
+        keptPolys = keptVertices = overflows = 0;
         memset( nds_prof.total, 0, sizeof( nds_prof.total ) );
         memset( nds_prof.count, 0, sizeof( nds_prof.count ) );
         memset( nds_polys.total, 0, sizeof( nds_polys.total ) );

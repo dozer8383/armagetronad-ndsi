@@ -198,6 +198,9 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
     Simulation sub-buckets: walls copy, cycles, AI, camera, sensor ray
     casts, Move, FindCurrentFace, PassEdge. They are summed into "s"; printf
     them in `SDL_GL_SwapWindow` (rNDSSDL.cpp) when needed.
+  - profile.txt also has what the hardware kept of the fullest frame, frames
+    that overflowed, lag, ping and lost packets. Writing it costs ~50 ms per
+    second on the console: off for normal play.
   - `NDS_POLYS(bucket)`: polygons and time per part of the picture (floor,
     rim, cycles, trails, names, effects, HUD, bottom screen). Written to
     profile.txt, printed by profstat.py.
@@ -249,6 +252,38 @@ Done so far (commits in order):
 | shared textures | cycles share texels, a palette each; no heap walks at round start (below) | online round start freeze 740–780 → ~125 ms, first round ~600 → 330 |
 | sparks, fast renderer | sparks in fixed point and skipped behind the camera; renderer, font and sparks built -O2 ARM (below) | online 27.6 → 28.9 fps, busiest quarter 19 → 21, slowest second 13–14 → 17 |
 | trails | wall pieces that change every frame calculated once, in fixed point, and skipped behind the camera (below) | trails 8.6 → 2.6 ms; online 30 → 34 fps, busiest quarter 23 → 26; local 29 → 33, 19 → 24 (sparks off) |
+| polygon limit | trails recorded in fixed point and split less, minimap lines (never visible) not sent (below) | heavy servers: trails + HUD 26–73 → 11–13 ms, busiest quarter 8–17 → 13–25 fps, overflowing frames 6–11% → ~0 |
+
+Measured on the user's DSi (2026-12-22, build 11b7bde, a deathmatch server):
+- 5 fps, 200–250 ms per frame: sim ~90–125, draw 50–70, net 36–50, HUD 23–28.
+- **The console runs the same code about 5 times slower than melonDS**: one
+  Move call 500 µs instead of 95 (cache misses, which melonDS doesn't have;
+  the ARM9 does run at 134 MHz, libnds sets it). melonDS numbers only compare
+  builds, and hot code in ITCM/DTCM should pay off far more than it shows.
+- Up to 3168 polygons sent per frame (hardware: 2048 and 6144 vertices after
+  clipping; what comes last, the HUD, is dropped).
+- The log is in `build/dsi-logs/` (not in git).
+
+Polygon limit in detail:
+- Everything on the DS now goes through `ndsWallQueue`, also when display
+  lists are filled (they are re-recorded after every few turns: 12 ms → ~2).
+- Texture coordinates use the whole range (-16 to 16 repeats): walls are split
+  every 30 repeats instead of 12, top lines not at all.
+- `Map::Render` sent every wall and the rim as lines, in raw arena coordinates
+  that don't fit DS vertices (+-8): 20–26 ms and up to 1000 polygons, all in
+  one dot in the map's corner. Now skipped; the map shows cycles only, as
+  before. See section 8.
+- Benchmark for this: `HEAVY` and `HEAVY2` in `ds-probe/benchlib.py`.
+
+The lag-o-meter (big diamonds around players), reported by the user on the DSi:
+- It shows how old the information about a player is times the speed. Same
+  server, same time: PC 11 ms, PC slowed to 5 fps 118 ms, DS slowed to 5 fps
+  99 ms. So it follows the frame rate. Not confirmed on the console yet:
+  profile.txt now has `lag`, `ping` and `rxlost` (Wi-Fi packets dropped because
+  the game fetched them too late).
+- In melonDS the lag also swings by up to 0.4 s because the emulated clock runs
+  up to 5% slow at times and the game's drift correction chases it. Don't tune
+  the time sync with that.
 
 Trails in detail:
 - Finished walls are in a display list per cycle and cheap. The cost was the
@@ -353,12 +388,15 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
+0. **Make the emulator tell the truth about the console**: a separate melonDS
+   build that simulates the ARM9 caches (8 KB code, 4 KB data, 32 byte lines),
+   checked against the DSi profile above. Then sim and net, 60% of the frame on
+   the console: hot code and data in ITCM (23 of 32 KB free) and DTCM.
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
    - done: sparks, fast build of the renderer, trails
    - text: hint line, console, score label; keep the finished commands and
      only lay the text out again when it changes
-   - minimap walls (`Map::DrawWalls`, cMap.cpp)
 2. **AI vision** offline: fewer or shorter rays for AIs far from the
    player, or less frequent thinking.
 3. **Trail polygons** on busy servers: distance/behind-camera culling per
@@ -373,6 +411,9 @@ Recommended next tasks, in order:
 
 ## 8. Other open items
 
+- **Minimap without trails and arena border** (never worked on the DS). Idea:
+  draw it by software into a 64x64 texture, new walls only, one polygon; or on
+  the bottom screen. Ask the user where.
 - `floor-1.aatex.ntx` (resource/included/wrtlprnft) is missing in the staged
   data; the log says so in every game. Older than the texture changes.
 - B is also Escape: during the countdown, when there is nothing to brake, a
@@ -426,7 +467,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  trails in fixed point, skipped behind the camera
+(this)  polygon limit: fewer trail polygons, no invisible minimap lines; lag in the profile log
+11b7bde trails in fixed point, skipped behind the camera
 de1d9ec sparks in fixed point, renderer built -O2 ARM, time per part of the picture
 f58e318 shared cycle textures, no heap walks at round start
 e0d2b83 one key event per press (in-game menu flicker)
@@ -447,4 +489,4 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 ```
 
 The user asked for drawing in small steps (section 7, task 1). Next step:
-text (hint line, console, score label).
+cache simulation (task 0), then sim and net.

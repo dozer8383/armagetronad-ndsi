@@ -191,4 +191,9 @@ char const * nds_NetTag( void )
     return s_tag;
 }
 
+unsigned nds_NetPacketsLost( void )
+{
+    return s_state == STATE_CONNECTED ? Wifi_GetStats( WSTAT_RXQUEUEDLOST ) : 0;
+}
+
 } // extern "C"

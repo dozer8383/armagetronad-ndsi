@@ -93,6 +93,8 @@ def envs(n=4):
         c = open(DD + '/cfg/melonDS.toml.good').read()
         c = c.replace(DD + '/dsi_nand.bin', e + '/nand.bin').replace(DD + '/sd.img', e + '/sd.img')
         c = c.replace('[Instance0.Gdb]\nEnabled = true', '[Instance0.Gdb]\nEnabled = false')
+        # a DS runs at 59.8261 fps; at 60 its clock is 0.3% fast against the server
+        c = c.replace('TargetFPS = 60.0', 'TargetFPS = 59.8261')
         open(e + '/cfg/melonDS.toml.good', 'w').write(c)
 
 
@@ -104,6 +106,14 @@ def par(cmds, timeout=900):
         env = dict(os.environ, MELON_CFG=e + '/cfg', MELON_SD=e + '/sd.img', PORT=str(4601 + i), OUT=S)
         ps.append(subprocess.Popen(c, shell=True, cwd=G, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace'))
     return [p.communicate(timeout=timeout)[0] for p in ps]
+
+
+# Settings for onl()'s pre: sparks off like the user; and two servers where
+# everybody survives for long and trails pile up, like on the user's deathmatch
+# server (reaches the hardware's vertex limit with builds before the split fix)
+NS = "CLIENT='SPARKS 0'"
+HEAVY = NS + " EXTRA='CYCLE_RUBBER 200;SP_WALLS_LENGTH -1;WALLS_LENGTH -1;SP_WALLS_STAY_UP_DELAY 8;WALLS_STAY_UP_DELAY 8'"
+HEAVY2 = NS + " EXTRA='CYCLE_RUBBER 1000;SP_WALLS_LENGTH -1;WALLS_LENGTH -1;SP_SIZE_FACTOR -2;SIZE_FACTOR -2'"
 
 
 def onl(rom, name, secs=100, pre=''):
