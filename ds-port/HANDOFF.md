@@ -2,8 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "soft-float in ITCM" commit
-(2026-12-21).
+are out of date; this file is current as of the "shared cycle textures" commit
+(2026-12-22).
 
 ## 1. The project
 
@@ -242,6 +242,7 @@ Done so far (commits in order):
 | 3599b87 | simulation speedups (below) | busy 9–11 → 16–19 fps; sim 63–79 → 33–41 ms |
 | grid walk | cheaper `eGameObject::Move` (below) | busy 11 → 17 fps, worst second 5 → 12; sim 87 → 33 ms |
 | ITCM | soft-float routines in ITCM, sqrtf on the hardware unit (below) | online 24 → 29 fps, busiest quarter 15 → 20; local 22 → 27, 12 → 17 |
+| shared textures | cycles share texels, a palette each; no heap walks at round start (below) | online round start freeze 740–780 → ~125 ms, first round ~600 → 330 |
 
 3599b87 in detail:
 - tCoord operators forced inline (`TCOORD_INLINE`), sqrtf.
@@ -250,6 +251,16 @@ Done so far (commits in order):
 - Bounding-box prefilter for not-yet-inserted walls in `eGameObject::Move`.
 - Skew animation ray casts only for cycles near the camera.
 - Fixed the camera culling test: it used the cross product.
+
+Shared cycle textures in detail:
+- `rISurfaceTexture::Upload` runs ProcessImage on a chart with one pixel per
+  texel byte value (`sr_ndsColorChart`); the result is a 256-colour palette
+  for the unchanged texels (`sr_ndsUploadRecolored`). ~1 ms per cycle instead
+  of 42, 1 KB of palette VRAM instead of 40 KB of texture VRAM. Compared on
+  the DS with the old path: 100 uploads, every pixel the same.
+- About half of the rest of the freeze was `NDS_CHECKPOINT` in
+  `gGame::StateUpdate`: it walks the heap (mallinfo), 13–20 ms each, eight per
+  round. Only use it during startup.
 
 Soft-float in ITCM in detail:
 - The Makefile extracts 13 libgcc objects and renames their code section
@@ -269,14 +280,14 @@ Current numbers (melonDS, DEBUG build, ms per frame):
 
 | | fps | net | sim | draw | other |
 |---|---|---|---|---|---|
-| online, 11 AIs, average | 29 | 1.5 | 10 | 15 | 7 |
-| online, busiest quarter | 20 | 5 | 14 | 18 | 13 |
+| online, 11 AIs, average | 28 | 1.4 | 10 | 15 | 7 |
+| online, busiest quarter | 19 | 2 | 16 | 24 | 9 |
 | local, 10 AIs, average | 27 | 0 | 16 | 16 | 5 |
 | local, busiest quarter | 17 | 0 | 29 | 23 | 6 |
 
-- Every online round starts with a freeze of 0.6–0.8 s (up to 1 s with ping):
-  all cycles are recreated and gCycleVisuals::LoadTextures expands, tints and
-  uploads body and wheel textures for each (~16% of the profile's samples).
+- The round start still takes ~125 ms online in one frame: network sync
+  (`NetSyncIdle`, `sn_Sync`) 35–90, `sg_ParseMap` 26 (parses the same map
+  again each round), cycles 14, grid 7.
 - The ~1 fps the user saw with 10 players on a real server is **not
   reproduced**: 150 ms ping and endless walls stay at 12–14 fps in the slowest
   second. A profile.txt from such a server would show what it is.
@@ -297,31 +308,24 @@ What the simulation time is (measured):
 - AI thinking itself is 0–3 ms.
 
 Recommended next tasks, in order:
-1. **Cycle textures** (most of the freeze at each round start: ~42 ms per
-   cycle, measured). Each cycle gets its own tinted direct-colour body (32 KB)
-   and wheel (8 KB); body uploads start failing at the 6th to 9th cycle (VRAM
-   full, no message from this path), those cycles are drawn untextured.
-   - Both .ntx files are A5I3: a texel byte is alpha << 3 | index. The same
-     bytes read as a 256-colour texture need only a 256-entry palette per
-     cycle, entry = tint( palette[index], alpha ), same picture as now. So: one
-     shared upload of the texels, 512 bytes of palette VRAM per cycle (bank E
-     has 64 KB), no per-pixel work.
-2. **Drawing** is the biggest part online: trails and names (polygons per
+1. **Drawing** is the biggest part online: trails and names (polygons per
    category with `NDS_POLYS`), then the renderer's float to fixed conversions.
-3. **AI vision** offline: fewer or shorter rays for AIs far from the
+2. **AI vision** offline: fewer or shorter rays for AIs far from the
    player, or less frequent thinking.
-4. **Trail polygons** on busy servers: distance/behind-camera culling per
+3. **Trail polygons** on busy servers: distance/behind-camera culling per
    wall segment.
    - Wall display lists are per cycle: `gCycleWallsDisplayListManager`
      (gCycle.cpp) and `gNetPlayerWall::RenderList` (gWall.cpp).
    - Long walls are split into ≤12 texture repeats for t16 range
      (`sg_ndsMaxWallRepeats`). Lines don't need that split.
-5. Release build: non-debug libnds, then measure again. The user tests
+4. Release build: non-debug libnds, then measure again. The user tests
    DEBUG builds.
-6. Then fixed point or more hot code in ITCM if still short.
+5. Then fixed point or more hot code in ITCM if still short.
 
 ## 8. Other open items
 
+- `floor-1.aatex.ntx` (resource/included/wrtlprnft) is missing in the staged
+  data; the log says so in every game. Older than the texture changes.
 - B is also Escape: during the countdown, when there is nothing to brake, a
   tap on it opens the in-game menu.
 - A short press during the loading freeze between rounds can get lost (seen
@@ -373,7 +377,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  one key event per press (in-game menu flicker)
+(this)  shared cycle textures, no heap walks at round start
+e0d2b83 one key event per press (in-game menu flicker)
 b5cd99a soft-float in ITCM, onlinebench.sh, NDS_PROFILE_LOG
 f594c6a cheaper grid walk, replaytest.sh, persistent test setup
 3599b87 simulation speedups and profiling tools
@@ -390,4 +395,4 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 452a599 software projection matrix stack
 ```
 
-The next task offered to the user: cycle textures (section 7, task 1).
+The next task offered to the user: drawing online (section 7, task 1).

@@ -34,7 +34,9 @@ Known visual differences from the ignored state (fix only if they matter in play
 Textures in the game code (rTexture.cpp, done)
   rSurface holds the .ntx image (GetNDSImage); its SDL_Surface is a header (w, h, no
   pixels). Upload is native unless the texture class overrides ModifiesImage()
-  (gTextureCycle tints pixels): then expand -> ProcessImage -> direct color upload.
+  (gTextureCycle tints pixels): then ProcessImage gets one pixel per texel byte value and
+  the result is a palette; textures from the same surface share the texels. Formats
+  without byte texels still go expand -> ProcessImage -> direct color upload.
   No mipmaps or filter modes; TextureMode <= 0 still turns a group's textures off.
 
 Input (rNDSSDL.cpp, verified in melonDS)

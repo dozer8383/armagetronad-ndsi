@@ -28,7 +28,8 @@ void nds_ShowLog( void );
 /* Overwrites the status row (bottom of the progress pane). */
 void nds_Status( const char * text );
 
-/* Prints a progress line with the time since startup and the free heap. */
+/* Prints a progress line with the time since startup and the free heap.
+ * Walks the heap, 10-20 ms during a game: only for startup. */
 void nds_Checkpoint( char const * what );
 
 /* Free heap in bytes (walks the heap: not every frame). */

@@ -34,12 +34,25 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rNDSSDL.h"
 #include "rGL.h"
 
+#include <algorithm>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+//! texels in VRAM used by several textures with a palette each
+struct rNDSTexels
+{
+    rNDSImage const * image; // where they are from
+    bool repeatS, repeatT;
+    rNDSTexture tex;
+    int users;
+};
+
 namespace
 {
+
+std::vector< rNDSTexels * > sharedTexels;
 
 struct NtxHeader
 {
@@ -100,6 +113,40 @@ bool Upload( int format, int w, int h, void const * texels,
     tex.width    = w;
     tex.height   = h;
     return true;
+}
+
+// finds or uploads the texels of an image, read as a 256 color texture
+rNDSTexels * GetTexels( rNDSImage const & image, bool repeatS, bool repeatT )
+{
+    for ( rNDSTexels * t : sharedTexels )
+        if ( t->image == &image && t->repeatS == repeatS && t->repeatT == repeatT )
+        {
+            ++t->users;
+            return t;
+        }
+
+    rNDSTexels * t = new rNDSTexels;
+    t->image = &image;
+    t->repeatS = repeatS;
+    t->repeatT = repeatT;
+    t->users = 1;
+    if ( !Upload( GL_RGB256, image.width, image.height, &image.texels[0], 0, 0, false,
+                  repeatS, repeatT, t->tex ) )
+    {
+        delete t;
+        return 0;
+    }
+    sharedTexels.push_back( t );
+    return t;
+}
+
+void ReleaseTexels( rNDSTexels * t )
+{
+    if ( --t->users > 0 )
+        return;
+    sharedTexels.erase( std::find( sharedTexels.begin(), sharedTexels.end(), t ) );
+    sr_ndsUnloadTexture( t->tex );
+    delete t;
 }
 
 inline u8 Expand5( int c ) { return static_cast< u8 >( ( c << 3 ) | ( c >> 2 ) ); }
@@ -212,6 +259,55 @@ bool sr_ndsUploadSurface( SDL_Surface const * surface, bool repeatS, bool repeat
                    repeatS, repeatT, tex );
 }
 
+bool sr_ndsColorChart( rNDSImage const & image, rNDSImage & chart )
+{
+    if ( image.format != GL_RGB8_A5 && image.format != GL_RGB32_A3 && image.format != GL_RGB256 )
+        return false;
+
+    chart.width = chart.height = 16;
+    chart.format = image.format;
+    chart.color0Transparent = image.color0Transparent;
+    chart.palette = image.palette;
+    chart.texels.resize( 256 );
+    for ( int i = 0; i < 256; ++i )
+        chart.texels[i] = i;
+    return true;
+}
+
+bool sr_ndsUploadRecolored( rNDSImage const & image, SDL_Surface const * chart,
+                            bool repeatS, bool repeatT, rNDSTexture & tex )
+{
+    sr_ndsUnloadTexture( tex );
+
+    u16 palette[256];
+    u8 const * in = static_cast< u8 const * >( chart->pixels );
+    for ( int i = 0; i < 256; ++i, in += 4 )
+        palette[i] = RGB15( in[0] >> 3, in[1] >> 3, in[2] >> 3 );
+
+    rNDSTexels * texels = GetTexels( image, repeatS, repeatT );
+    if ( !texels )
+        return false; // out of VRAM
+
+    // a libnds texture without texels, just to hold the palette
+    int pal = 0;
+    glGenTextures( 1, &tex.name );
+    glBindTexture( 0, tex.name );
+    if ( !tex.name || !glColorTableEXT( 0, 0, 256, 0, 0, palette )
+         || !glGetColorTableParameterEXT( 0, GL_COLOR_TABLE_FORMAT_EXT, &pal ) )
+    {
+        sr_ndsUnloadTexture( tex );
+        ReleaseTexels( texels );
+        return false;
+    }
+
+    tex.shared   = texels;
+    tex.texParam = texels->tex.texParam;
+    tex.palParam = pal;
+    tex.width    = image.width;
+    tex.height   = image.height;
+    return true;
+}
+
 bool sr_ndsLoadTexture( char const * ntxPath, bool repeatS, bool repeatT, rNDSTexture & tex )
 {
     rNDSImage image;
@@ -222,6 +318,8 @@ void sr_ndsUnloadTexture( rNDSTexture & tex )
 {
     if ( tex.name )
         glDeleteTextures( 1, &tex.name );
+    if ( tex.shared )
+        ReleaseTexels( tex.shared );
     tex = rNDSTexture();
 }
 

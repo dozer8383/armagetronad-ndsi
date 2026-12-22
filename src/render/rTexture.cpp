@@ -771,8 +771,10 @@ void rISurfaceTexture::Upload( rSurface const & surface )
     else
     {
         SDL_Surface * rgba = 0;
+        rNDSImage chart;
+        bool recolor = image && sr_ndsColorChart( *image, chart );
         if ( image )
-            rgba = sr_ndsExpandImage( *image );
+            rgba = sr_ndsExpandImage( recolor ? chart : *image );
         else if ( surface.GetSurface() && surface.GetSurface()->pixels )
         {
             // work on a copy, ProcessImage modifies it
@@ -785,7 +787,11 @@ void rISurfaceTexture::Upload( rSurface const & surface )
         if ( rgba )
         {
             ProcessImage( rgba );
-            sr_ndsUploadSurface( rgba, repx_, repy_, ndsTex_ );
+            bool ok = recolor ? sr_ndsUploadRecolored( *image, rgba, repx_, repy_, ndsTex_ )
+                              : sr_ndsUploadSurface( rgba, repx_, repy_, ndsTex_ );
+            if ( !ok )
+                fprintf( stderr, "tinted texture upload failed (%dx%d, VRAM full?)\n",
+                         surface.GetSurface()->w, surface.GetSurface()->h );
             SDL_FreeSurface( rgba );
         }
     }
@@ -1150,12 +1156,18 @@ rSurfaceTexture::~rSurfaceTexture( void )
 void rSurfaceTexture::OnSelectCore()
 {
 #ifndef DEDICATED
+#ifdef __NDS__
+    // (the DS version of Upload doesn't modify the surface)
+    if ( surface_.GetSurface() )
+        this->Upload( surface_ );
+#else
     // upload a copy of the surface ( it may get modified )
     if ( surface_.GetSurface() )
     {
         rSurface copy( surface_ );
         this->Upload( copy );
     }
+#endif
 #endif
 }
 

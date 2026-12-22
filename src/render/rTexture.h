@@ -159,8 +159,9 @@ public:
     static bool storageHack_;
 protected:
     virtual void ProcessImage(SDL_Surface *);       //!< process the surface before uploading it to GL
-    //! true if ProcessImage changes pixels. On the DS such textures are expanded to
-    //! RGBA for processing and uploaded as direct color; others go up in native format.
+    //! true if ProcessImage changes pixels. It has to treat them all alike, wherever they
+    //! are: on the DS, it usually only gets one pixel of each color, and textures made from
+    //! the same surface then share everything but the palette.
     virtual bool ModifiesImage() const { return false; }
 
     void Upload( rSurface const & surface );        //!< Uploads the passed surface to OpenGL (for use in OnSelect)

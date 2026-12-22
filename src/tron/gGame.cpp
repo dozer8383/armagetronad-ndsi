@@ -3081,13 +3081,6 @@ void gGame::StateUpdate(){
 
         // unsigned short int mes1 = 1, mes2 = 1, mes3 = 1, mes4 = 1, mes5 = 1;
 
-#ifdef __NDS__
-        {
-            char line[24];
-            snprintf( line, sizeof( line ), "state %d", int( state ) );
-            NDS_CHECKPOINT( line );
-        }
-#endif
         switch (state){
         case GS_DELETE_GRID:
             // sr_con.autoDisplayAtNewline=true;
@@ -3239,10 +3232,8 @@ void gGame::StateUpdate(){
             if ( synced_ )
                 ePlayerNetID::Update();
 
-            NDS_CHECKPOINT( "init objects.." );
             init_game_objects(grid);
 
-            NDS_CHECKPOINT( "objects" );
             eTeam::WriteOnlinePlayers();
 
             // do round begin stuff
@@ -3260,12 +3251,9 @@ void gGame::StateUpdate(){
             }
 
             // do the first analysis of the round, now is the time to get it used to the number of teams
-            NDS_CHECKPOINT( "born" );
             Analysis( -1000 );
 
-            NDS_CHECKPOINT( "analysis" );
             s_Timestep(grid, se_GameTime(), false);
-            NDS_CHECKPOINT( "timestep" );
             SetState(GS_TRANSFER_OBJECTS,GS_CAMERA);
 
             if (sn_GetNetState() == nCLIENT && just_connected){

@@ -50,15 +50,19 @@ struct rNDSImage
     rNDSImage(): width( 0 ), height( 0 ), format( 0 ), color0Transparent( false ) {}
 };
 
+struct rNDSTexels;
+
 //! a texture in VRAM
 struct rNDSTexture
 {
     int          name;      // libnds texture name, 0 = not loaded
+    rNDSTexels * shared;    // texels shared with other textures (name only
+                            // holds the palette then), 0 = name has its own
     unsigned int texParam;  // TEXIMAGE_PARAM word
     unsigned int palParam;  // PLTT_BASE word
     int          width, height;
 
-    rNDSTexture(): name( 0 ), texParam( 0 ), palParam( 0 ), width( 0 ), height( 0 ) {}
+    rNDSTexture(): name( 0 ), shared( 0 ), texParam( 0 ), palParam( 0 ), width( 0 ), height( 0 ) {}
 };
 
 // path of the .ntx file for a texture file name (extension replaced)
@@ -77,6 +81,19 @@ SDL_Surface * sr_ndsExpandImage( rNDSImage const & image );
 // uploads a 32 bit RGBA surface as direct color (RGB15 + 1 bit alpha);
 // the size must be a power of two between 8 and 1024
 bool sr_ndsUploadSurface( SDL_Surface const * surface, bool repeatS, bool repeatT, rNDSTexture & tex );
+
+// Recolored textures: for images with one byte per texel (256 colors, or a
+// palette index and alpha), changing all colors only takes a new palette.
+// The chart is an image with one texel of each byte value, in the format and
+// with the palette of the original; expand it and process the pixels like those
+// of the whole image. False if the image has another format.
+bool sr_ndsColorChart( rNDSImage const & image, rNDSImage & chart );
+
+// uploads the image with the colors from the processed chart (opaque). All
+// textures made from the same image share its texels in VRAM, each only adds a
+// palette (512 bytes). The image has to exist as long as the textures.
+bool sr_ndsUploadRecolored( rNDSImage const & image, SDL_Surface const * chart,
+                            bool repeatS, bool repeatT, rNDSTexture & tex );
 
 // read + upload
 bool sr_ndsLoadTexture( char const * ntxPath, bool repeatS, bool repeatT, rNDSTexture & tex );
