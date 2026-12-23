@@ -131,6 +131,7 @@ eGameObject::eGameObject(eGrid *g,const eCoord &p,const eCoord &d,eFace *current
     tASSERT(g);
     urgentSimulationRequested_=false;
     currentFace=currentface;
+    checkedFace_=NULL;
     lastTime=se_GameTime();
     id=-1;
     interestingID=-1;
@@ -421,12 +422,20 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
         REAL const minX = std::min( start.x, stop.x ) - boxMargin, maxX = std::max( start.x, stop.x ) + boxMargin;
         REAL const minY = std::min( start.y, stop.y ) - boxMargin, maxY = std::max( start.y, stop.y ) + boxMargin;
 
-        for(int i=grid->wallsNotYetInserted.Len()-1;i>=0;i--){
+        // and this keeps us from even looking at most of them
+        eWallBoxes::Movement const movement( start, stop );
+        eWallBoxes & boxes = grid->wallsNotYetInsertedBoxes;
+
+        for(int i=boxes.Len()-1;i>=0;i--){
+            if ( movement.Misses( boxes[i] ) )
+                continue;
             const eHalfEdge *other_e=grid->wallsNotYetInserted[i]->Edge();
             if (//!sg_netPlayerWalls(i)->Preliminary() &&
                 other_e->Point() && other_e->Other() && other_e->Other()->Point()){
                 eCoord const & a = *other_e->Point();
                 eCoord const & b = *other_e->Other()->Point();
+                if ( !boxes[i].Known() )
+                    boxes.Set( i, a, b );
                 if ( ( a.x < minX && b.x < minX ) || ( a.x > maxX && b.x > maxX ) ||
                      ( a.y < minY && b.y < minY ) || ( a.y > maxY && b.y > maxY ) )
                 {
@@ -682,6 +691,7 @@ rerun:
                 }
 
                 // switch to the next face
+                checkedFace_ = NULL;
                 if (in)
                     currentFace=in->Face();
                 else
@@ -748,6 +758,12 @@ class eFaceFindFilter: public tConsoleFilter
 };
 
 void eGameObject::FindCurrentFace(){
+    // did we already check exactly this?
+    if ( checkedFace_ && checkedFace_ == static_cast< eFace * >( currentFace ) &&
+         se_Bits( pos.x ) == se_Bits( checkedPos_.x ) && se_Bits( pos.y ) == se_Bits( checkedPos_.y ) &&
+         currentFace->IsInGrid() )
+        return;
+
     NDS_PROFILE( NDS_PROF_FINDFACE );
     // find a replacement for a removed face
     if ( currentFace && !currentFace->IsInGrid() )
@@ -791,7 +807,12 @@ void eGameObject::FindCurrentFace(){
     {
         // check if the position lies inside the current triangle
         REAL insideness = currentFace->Insideness(pos);
-        if ( insideness < 0 )
+        if ( !( insideness < 0 ) )
+        {
+            checkedFace_ = currentFace;
+            checkedPos_ = pos;
+        }
+        else
         {
             eFaceFindFilter filter;
             // if ( sn_GetNetState() != nCLIENT )

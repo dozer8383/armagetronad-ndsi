@@ -75,7 +75,9 @@ HOT_SOURCES	:= engine/eGameObject.cpp engine/eGrid.cpp engine/eSensor.cpp \
 		   tron/gAIBase.cpp tron/gWall.cpp tron/gSensor.cpp \
 		   render/rNDSRender.cpp render/rNDSFont.cpp tron/gSparks.cpp
 HOT_OBJS	:= $(addprefix $(BUILDDIR)/,$(addsuffix .o,$(addprefix $(ROOT)/src/,$(HOT_SOURCES))))
-$(HOT_OBJS): CXXFLAGS += -O2 -marm
+# Only the main thread runs them, so their static variables don't need the
+# protection against threads, which costs a function call for every use.
+$(HOT_OBJS): CXXFLAGS += -O2 -marm -fno-threadsafe-statics
 $(HOT_OBJS): Makefile
 
 # The soft-float routines (libgcc) run in ITCM instead of from main RAM through

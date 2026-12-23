@@ -42,6 +42,8 @@ eSensor::eSensor(eGameObject *o,const eCoord &start,const eCoord &d)
     if (owned)
     {
         currentFace=owned->currentFace;
+        checkedFace_=owned->checkedFace_;
+        checkedPos_=owned->checkedPos_;
 
         // find a better current face if our start postion is not really at the
         // current position of the owner

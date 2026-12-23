@@ -72,8 +72,8 @@ tDEFINE_REFOBJ( eFace )
 
 REAL se_EstimatedRangeOfMult( const eCoord &a,const eCoord &b )
 {
-    static eCoord turn(0,1);
-    return fabs( b*a ) + fabs( b*( a.Turn( turn ) ) );
+    // (the second part is the cross product of b with a turned by 90 degrees)
+    return fabs( b*a ) + fabs( eCoord::F( b, a ) );
 }
 
 REAL st_GetDifference( const eCoord &a,const eCoord &b )

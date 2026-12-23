@@ -100,6 +100,11 @@ protected:
     tJUST_CONTROLLED_PTR<eFace> currentFace;  // the eFace pos it is currently
     tCHECKED_PTR(eGrid) grid;         // the game grid we are on
 
+    // the last position FindCurrentFace() has found to be inside a face, and that
+    // face. Saves it from checking again, usually several times in a row.
+    eFace const * checkedFace_; // only for comparisons, may not exist any more
+    eCoord        checkedPos_;
+
     bool _born;
 
     // entry and deletion in the list of all eGameObjects

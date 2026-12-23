@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "trail store" commit
+are out of date; this file is current as of the "wall boxes" commit
 (2026-12-22).
 
 ## 1. The project
@@ -266,6 +266,7 @@ Done so far (commits in order):
 | online freezes | patched dswifi, limit for the camera's search along walls (below) | none in 30 min of emulated online play |
 | text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms. **Not measured on the console yet** |
 | trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3. **Not measured on the console yet** |
+| wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps. **Not measured on the console yet** |
 
 **Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
 16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
@@ -482,6 +483,30 @@ score label, meters and part of the console are in "other" above):
   second. A profile.txt from such a server would show what it is.
 - Free heap online settles at ~8.4 MB (4 minutes watched), no leak.
 
+Wall boxes in detail (results bit for bit the same, replaytest.sh: 10.8 million
+values):
+- `eGrid::wallsNotYetInserted`: on a client, predicted walls stay in it until the
+  server's final ones arrive (up to 40 pings + 10 s). Every `Move` looped over all
+  of them, 17–126 walls with four cache misses each: 9 ms per frame in busy
+  moments on server 1, 19–35 on server 2; more than the walk through the grid.
+- `eWallBoxes` (eWallBoxes.h) has a box of four shorts per wall (1/32 m), in the
+  order of the list, and integer tests: box against box, box against line. What
+  passes gets the old test. `eWall::Insert`/`Remove` keep the two in step.
+- **Whoever moves the end of a wall has to call `eWall::CalcLen()`** (as before);
+  that marks the box as unknown, and the next Move measures it again.
+- Checked in melonDS online: 4.6 million skipped walls (over two versions of the
+  test) with the exact test, none was hit. A control without the marking had
+  32000 wrong ones.
+- `FindCurrentFace` remembers the last position and face that were fine
+  (`checkedFace_`); it was called up to four times with the same ones, and
+  sensors take it over from their owner. 130 → 40 real checks per frame.
+- Skew animation: rays of `extension` instead of four times that; distances are
+  cut off there anyway. Only the color of sparks can differ. DS only.
+- `HOT_SOURCES` are built with -fno-threadsafe-statics (main thread only).
+- The straight walk gives up in 20–45% of the steps on busy servers, nearly always
+  because the ray starts at or passes a corner of the grid (end of a wall). These
+  are real ties; the slow search has to decide them (~75 µs each, 2–5 ms).
+
 What the simulation time is (measured):
 - `eSensor::detect` ray casts. Each walks the grid through
   `eGameObject::Move`. The cost grows with the number of walls around:
@@ -500,11 +525,15 @@ Recommended next tasks, in order:
 0. **From 16 to 30 fps on the console**: 61 → 33 ms per frame, so half the work
    has to go; ITCM is full and compiler flags don't help.
    - text: done, ~11 ms in the simulation; check with a console log
-   - ray casts (33 per frame): ~17 ms with Move, FindCurrentFace, PassEdge
+   - ray casts: walls outside of the grid done; Move 155 → 119–129 µs per call
+     on server 1
    - trails: done, ~3 ms on average in the simulation
-   - busiest quarter of server 1 now: sim 42 ms, net 15, draw 21 (cycle models
-     8.4, trails 6.9). The simulation decides; Move per call doubles or worse
-     where many walls are (150 → 250 µs, one run on server 2 far more)
+   - busiest quarter of server 1 now: sim 28 ms, net 12, draw 19
+   - next: network (never looked at in detail; the emulator was too fast there
+     before, so check with a console log), the code of `gCycle::Timestep` itself
+     (0.76 ms per cycle without Move), cycle models
+   - idea, changes behavior a bit: simulate cycles far away or behind the camera
+     every second frame (the server has such a thing, see `minTimestep`)
    - float in the hot paths: soft-float is still ~17% of the time
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
@@ -577,7 +606,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  trail store: finished walls converted once, invisible ones skipped
+(this)  wall boxes: rays skip far away walls outside of the grid, fewer face checks
+eed8773 trail store: finished walls converted once, invisible ones skipped
 9f16a23 text: display lists for finished texts, cheap string appends
 b228588 online freezes: patched dswifi, camera search limited; tocard.sh
 f99ca55 loading pauses don't count as ping, cockpit file parsed at startup

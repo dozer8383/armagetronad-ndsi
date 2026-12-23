@@ -3128,8 +3128,15 @@ bool gCycle::TimestepCore(REAL currentTime, bool calculateAcceleration ){
         gSensor fl(this,pos,dirDrive.Turn(1,1));
         gSensor fr(this,pos,dirDrive.Turn(1,-1));
 
-        fl.detect(extension*4);
-        fr.detect(extension*4);
+#ifdef __NDS__
+        // distances over extension count as extension below; looking further
+        // only has an influence on the color of sparks
+        REAL const range = extension;
+#else
+        REAL const range = extension*4;
+#endif
+        fl.detect(range);
+        fr.detect(range);
 
         if (fl.hit > extension)
             fl.hit = extension;

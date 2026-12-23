@@ -32,6 +32,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eCoord.h"
 #include "tList.h"
 #include "eAxis.h"
+#include "eWallBoxes.h"
 //#include "eGameObject.h"
 //#include "eWall.h"
 //#include "eCamera.h"
@@ -230,6 +231,7 @@ protected:
     // walls
     // tHeap<eWallView>  wallsVisible[MAX_VIEWERS];
     tList<eWall>       wallsNotYetInserted;
+    eWallBoxes         wallsNotYetInsertedBoxes; // changes together with the list, see eWall::Insert()
 
 #ifdef DEBUG
 public:

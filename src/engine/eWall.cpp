@@ -91,6 +91,10 @@ eHalfEdge* eWall::Edge() const
 void eWall::CalcLen(){
     len = sqrt(Edge()->Vec().NormSquared());
 
+    // (this gets called whenever the edge has changed)
+    if ( grid && id >= 0 )
+        grid->wallsNotYetInsertedBoxes.Changed( id );
+
     //  Insert();
 }
 
@@ -215,14 +219,20 @@ void eWall::SetVisHeight(int v,REAL h){
 
 
 void eWall::Insert(){
-    if (grid)
+    if (grid && id >= 0)
+    {
+        grid->wallsNotYetInsertedBoxes.Removed(id);
         grid->wallsNotYetInserted.Remove(this,id);
+    }
 }
 
 
 void eWall::Remove(){
-    if (grid)
+    if (grid && id < 0)
+    {
         grid->wallsNotYetInserted.Add(this,id);
+        grid->wallsNotYetInsertedBoxes.Added();
+    }
 }
 
 const eCoord& eWall::EndPoint(int i) const{
