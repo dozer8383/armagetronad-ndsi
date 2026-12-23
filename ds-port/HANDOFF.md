@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "text" commit
+are out of date; this file is current as of the "trail store" commit
 (2026-12-22).
 
 ## 1. The project
@@ -265,6 +265,7 @@ Done so far (commits in order):
 | online start | cockpit file parsed at startup, loading pauses don't count as ping (below) | no ~1.1 s freeze in the first frame of the first round; other players' lag-o-meters normal from the start |
 | online freezes | patched dswifi, limit for the camera's search along walls (below) | none in 30 min of emulated online play |
 | text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms. **Not measured on the console yet** |
+| trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3. **Not measured on the console yet** |
 
 **Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
 16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
@@ -383,17 +384,28 @@ The lag-o-meter (big diamonds around players), reported by the user on the DSi:
   the time sync with that.
 
 Trails in detail:
-- Finished walls are in a display list per cycle and cheap. The cost was the
-  piece still growing and the fading one right behind the cycle, calculated
-  twice per frame (top line, surface) in float.
-- `ndsWallQueue` (gWall.cpp) does both at once in 16.16 and draws all lines,
-  then all quads; `gWallRenderMode_Both` selects it, only outside of display
-  lists. The float code still fills the display lists (and is the PC's).
-- Compared on the DS, old and new code on the same walls (online, local,
-  limited trails, five camera views): over a million polygons, every vertex
-  within one hardware unit, one step of colour and alpha. Some quads' texture
-  coordinates are shifted by a whole repeat (same picture). No piece skipped
-  behind the camera was in view, tested against the clip matrix.
+- Finished walls: `gNDSWallStore` (gNDSWallStore.h, gWall.cpp) keeps each piece
+  as 16 bytes in hardware units, per cycle. `ndsDrawPieces` skips what is
+  outside the view (left, right, behind; planes from the clip matrix) and
+  writes packed commands to the GPU. Converted once per wall. The display list
+  before that was recorded again after every few turns (10–30 ms per frame in
+  busy rounds) and always sent completely.
+- Which walls are stored: `gCycleWallsDisplayListManager::RenderAll`, DS part
+  (gCycle.cpp). A wall that changes calls `ClearDisplayList`, which takes it out
+  (`Unstore`). Walls at the end of a limited trail are drawn one by one, walls
+  of dead cycles sink from the store.
+- The growing piece and the fading one behind the cycle: `gNDSWallQueue`
+  (gWall.cpp), once per frame in 16.16. `Simple` does walls without holes of
+  living cycles almost without float; `RenderNormal`/`RenderBegin` do the rest.
+- Short pieces in the fading part get fewer than 5 segments (cycles that turn
+  all the time had dozens of pieces there). The only intended change.
+- Checked in melonDS with throwaway builds: 1.3 million skipped pieces and
+  140000 skipped fading ones, the hardware kept nothing of any of them (a control
+  with the planes moved inwards was noticed); ~170000 walls by `Simple` against the float code within one hardware unit and one step
+  of colour (exceptions: ~20 walls with another number of pieces, of zero length
+  where measured, and 6 colour values in one run that didn't happen again); the
+  store against the list of walls. Five frozen scenes drawn the old and the new
+  way: identical pixels, and a control with missing pieces was noticed.
 
 Sparks and the renderer in detail:
 - Sparks (`gSparks.cpp`, DS part) are kept, moved and drawn in 16.16 fixed
@@ -489,19 +501,17 @@ Recommended next tasks, in order:
    has to go; ITCM is full and compiler flags don't help.
    - text: done, ~11 ms in the simulation; check with a console log
    - ray casts (33 per frame): ~17 ms with Move, FindCurrentFace, PassEdge
-   - trails 8.5 ms at 20 µs per polygon
+   - trails: done, ~3 ms on average in the simulation
+   - busiest quarter of server 1 now: sim 42 ms, net 15, draw 21 (cycle models
+     8.4, trails 6.9). The simulation decides; Move per call doubles or worse
+     where many walls are (150 → 250 µs, one run on server 2 far more)
    - float in the hot paths: soft-float is still ~17% of the time
 1. **Drawing**, one step at a time (split above; `profstat.py` prints the
    parts for every run):
-   - done: sparks, fast build of the renderer, trails, text
+   - done: sparks, fast build of the renderer, trails (twice), text
 2. **AI vision** offline: fewer or shorter rays for AIs far from the
    player, or less frequent thinking.
-3. **Trail polygons** on busy servers: distance/behind-camera culling per
-   wall segment.
-   - Wall display lists are per cycle: `gCycleWallsDisplayListManager`
-     (gCycle.cpp) and `gNetPlayerWall::RenderList` (gWall.cpp).
-   - Long walls are split into ≤12 texture repeats for t16 range
-     (`sg_ndsMaxWallRepeats`). Lines don't need that split.
+3. (trail polygons: done)
 4. Release build: non-debug libnds, then measure again. The user tests
    DEBUG builds.
 5. Then fixed point if still short.
@@ -567,7 +577,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  text: display lists for finished texts, cheap string appends
+(this)  trail store: finished walls converted once, invisible ones skipped
+9f16a23 text: display lists for finished texts, cheap string appends
 b228588 online freezes: patched dswifi, camera search limited; tocard.sh
 f99ca55 loading pauses don't count as ping, cockpit file parsed at startup
 5d5c604 hot functions in ITCM, cache simulating melonDS, CPU profile tools

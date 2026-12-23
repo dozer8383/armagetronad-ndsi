@@ -298,6 +298,30 @@ public:
         EmitLine( va, vb );
     }
 
+    // see sr_ndsBeginPacked
+    void BeginPacked( bool quads, int alpha, bool texture )
+    {
+        End();
+        // (without touching the state the game sees, see PackedDone)
+        Cmd1( FIFO_TEX_FORMAT, texture ? s_texParam : 0 );
+        if ( texture )
+            Cmd1( FIFO_PAL_FORMAT, s_palParam );
+        u32 const fmt = POLY_ALPHA( alpha ) | POLY_ID( alpha == 31 ? 0 : 1 ) | POLY_CULL_NONE;
+        if ( fmt != lastFmt_ )
+        {
+            Cmd1( FIFO_POLY_FORMAT, fmt );
+            lastFmt_ = fmt;
+        }
+        batchMode_ = quads ? GL_QUADS : GL_TRIANGLES;
+        Cmd1( FIFO_BEGIN, batchMode_ );
+    }
+
+    void EndPacked( int polygons )
+    {
+        s_polyCount += polygons;
+        CloseBatch();
+    }
+
     void GetColor( unsigned short & color, unsigned char & alpha ) const { color = color_; alpha = alpha_; }
     bool ModelviewActive() const { return modelview_; }
 
@@ -849,7 +873,42 @@ bool sr_ndsModelviewActive()
 
 int sr_ndsPolygonCount()          { return s_polyCount; }
 void sr_ndsResetPolygonCount()    { s_polyCount = 0; }
-void sr_ndsNewFrame()             { s_polyCount = 0; s_depthLayer = 0; }
+static unsigned int s_frame = 0;
+void sr_ndsNewFrame()             { s_polyCount = 0; s_depthLayer = 0; ++s_frame; }
+unsigned int sr_ndsFrame()        { return s_frame; }
+
+void sr_ndsBeginPacked( bool quads, int alpha, bool texture )
+{
+    if ( s_nds )
+        s_nds->BeginPacked( quads, alpha, texture );
+}
+
+void sr_ndsPackedDone()
+{
+    if ( s_nds )
+        s_nds->ApplyTexture();
+}
+
+void sr_ndsEndPacked( int polygons )
+{
+    if ( s_nds )
+        s_nds->EndPacked( polygons );
+}
+
+bool sr_ndsClipMatrix( int m[16] )
+{
+    if ( !s_nds || s_nds->IsRecording() )
+        return false;
+    s_nds->End();
+    {
+        NDS_POLYS( NDS_POLY_GPUWAIT );
+        while ( GFX_STATUS & GFX_STATUS_BUSY )
+            ;
+    }
+    for ( int i = 0; i < 16; ++i )
+        m[i] = MATRIX_READ_CLIP[i];
+    return true;
+}
 
 GLuint sr_ndsGenList()
 {

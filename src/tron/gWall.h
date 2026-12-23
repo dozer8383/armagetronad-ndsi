@@ -289,15 +289,20 @@ private:
     tArray<gPlayerWallCoord> coords_;
 
     int displayListInhibition_;
+#ifdef __NDS__
+    friend class gCycleWallsDisplayListManager;
+    bool stored_ = false; //!< in the cycle's gNDSWallStore
+#endif
 };
 
 #if defined( __NDS__ ) && !defined( DEDICATED )
 class eCamera;
 //! On the DS, RenderList() calculates top line and quads together in fixed point
-//! and queues them; sg_ndsEndWalls() draws all lines, then all quads. Also used
-//! for filling display lists. Walls behind the camera are skipped (0: draw all).
-void sg_ndsBeginWalls( eCamera const * camera );
+//! and queues them; sg_ndsEndWalls() draws all lines, then all quads. What the
+//! camera can't see is skipped. The walls have to belong to the cycle.
+void sg_ndsBeginWalls( eCamera const * camera, gCycle const * cycle );
 void sg_ndsEndWalls();
+
 #endif
 
 extern tList<gNetPlayerWall> sg_netPlayerWalls;

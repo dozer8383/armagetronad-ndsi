@@ -880,6 +880,11 @@ void gPlayerWall::RenderList(bool list)
 bool sg_simpleTrail = false;
 static tConfItem< bool > sgc_simpleTrail( "SIMPLE_TRAIL", sg_simpleTrail );
 
+#ifdef __NDS__
+// see gNDSWallQueue::Simple
+static int sg_ndsSimpleWall( eCoord const & beg, eCoord const & end, REAL begPos, REAL endPos );
+#endif
+
 void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode ){
     if ( !cycle_ )
     {
@@ -908,6 +913,22 @@ void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode ){
             displayListInhibition_--;
         }
     }
+
+#ifdef __NDS__
+    // (points in between don't change the picture if there is no hole)
+    int const last = coords_.Len() - 1;
+    int hole = 0;
+    while ( hole < last && coords_(hole).IsDangerous )
+        ++hole;
+    if ( last > 0 && hole == last )
+    {
+        int const drawn = sg_ndsSimpleWall( beg, end, coords_(0).Pos, coords_(last).Pos );
+        if ( drawn == 2 )
+            ClearDisplayList(); // it changes all the time
+        if ( drawn )
+            return;
+    }
+#endif
 
     {
         REAL r,g,b;
@@ -1157,32 +1178,218 @@ inline unsigned short packColor( int r, int g, int b )
     return to5Bits( r ) | ( to5Bits( g ) << 5 ) | ( to5Bits( b ) << 10 );
 }
 
-class ndsWallQueue
+// what the camera sees, to skip walls that are off the screen
+class ndsView
 {
 public:
-    void Begin( eCamera const * camera )
+    // takes it from the matrices set at the moment, once per frame and camera
+    void Update( eCamera const * camera )
     {
-        lines_ = quads_ = 0;
+        bool const main = camera && camera->RenderingMain();
+        int const factor = sr_ndsVertexFactorFixed();
+        if ( known_ && frame_ == sr_ndsFrame() && camera_ == camera && main_ == main && factor_ == factor )
+            return;
+        known_ = true;
+        frame_ = sr_ndsFrame();
+        camera_ = camera;
+        main_ = main;
+        factor_ = factor;
+
+        int m[16];
+        cull_ = sr_ndsClipMatrix( m );
+        if ( !cull_ )
+            return;
+
+        // inside: -w <= x <= w and w >= 0. Walls stand between z = 0 and 1, the
+        // higher value at one of these ends counts.
+        int const top = factor >> 16;
+        for ( int i = 0; i < PLANES; ++i )
+        {
+            int const sign = i == 0 ? 1 : ( i == 1 ? -1 : 0 );
+            Plane & p = plane_[i];
+            p.a = m[3] + sign * m[0];
+            p.b = m[7] + sign * m[4];
+            int const c = m[11] + sign * m[8];
+            int const d = m[15] + sign * m[12];
+            // (4: rounding)
+            long long const rest = ( static_cast< long long >( d ) << 12 ) + ( c > 0 ? static_cast< long long >( c ) * top : 0 ) + ( 4 << 12 );
+            p.rest = rest;
+            // the same for things up to 2 meters away from the points tested
+            p.restWide = rest + static_cast< long long >( abs( p.a ) + abs( p.b ) ) * ( 2 * top );
+        }
+    }
+
+    // bits: which sides of the view a point (hardware units) is outside of, by
+    // more than 2 meters. Something is invisible if all its corners are outside
+    // of the same side.
+    int OutsideWide( int x, int y ) const
+    {
+        if ( !cull_ )
+            return 0;
+        return ( Distance( 0, x, y ) + plane_[0].restWide < 0 ? 1 : 0 )
+             | ( Distance( 1, x, y ) + plane_[1].restWide < 0 ? 2 : 0 )
+             | ( Distance( 2, x, y ) + plane_[2].restWide < 0 ? 4 : 0 );
+    }
+
+    // a wall between two points, packed like vertices
+    bool Invisible( unsigned int start, unsigned int end ) const
+    {
+        if ( !cull_ )
+            return false;
+        int const x = short( start ), y = int( start ) >> 16;
+        int const endX = short( end ), endY = int( end ) >> 16;
+        for ( int i = 0; i < PLANES; ++i )
+            if ( Distance( i, x, y ) + plane_[i].rest < 0 && Distance( i, endX, endY ) + plane_[i].rest < 0 )
+                return true;
+        return false;
+    }
+private:
+    enum { PLANES = 3 };
+    struct Plane { int a, b; long long rest, restWide; };
+
+    long long Distance( int i, int x, int y ) const
+    {
+        return static_cast< long long >( plane_[i].a ) * x + static_cast< long long >( plane_[i].b ) * y;
+    }
+
+    Plane plane_[PLANES];
+    eCamera const * camera_;
+    unsigned int frame_;
+    int factor_;
+    bool known_, cull_, main_;
+};
+
+ndsView sg_ndsView;
+
+const int NDS_ONE = 65536;
+
+// GPU commands, see libnds' FIFO_COMMAND_PACK
+const unsigned int CMD_COLOR = 0x20, CMD_TEX = 0x22, CMD_VERTEX = 0x23, CMD_VERTEX_XY = 0x25, CMD_VERTEX_XZ = 0x26;
+
+inline unsigned int packPair( int low, int high )
+{
+    return static_cast< unsigned short >( low ) | ( static_cast< unsigned int >( high ) << 16 );
+}
+
+inline unsigned int brighter( unsigned int color, int by )
+{
+    int const r = ( color & 31 ) + by, g = ( ( color >> 5 ) & 31 ) + by, b = ( ( color >> 10 ) & 31 ) + by;
+    return ( r > 31 ? 31 : r ) | ( ( g > 31 ? 31 : g ) << 5 ) | ( ( b > 31 ? 31 : b ) << 10 );
+}
+
+// Draws straight pieces of wall as far as the camera sees them. Pieces are
+// small and the commands put together here because waiting for main RAM takes
+// longer than anything else.
+struct ndsPieceLook
+{
+    int height, bottomV; // hardware units
+    int lineAlpha;       // 0..31, of the line along the top
+    int bright;          // 0..31, added to the colors
+};
+
+void ndsDrawPieces( gNDSWallPiece const * piece, int left, ndsPieceLook const & look )
+{
+    if ( !left )
+        return;
+
+    int const textureMode = rTextureGroups::TextureMode[rTextureGroups::TEX_WALL];
+    unsigned int const heightHigh = static_cast< unsigned int >( look.height ) << 16;
+    unsigned int const bottomHigh = static_cast< unsigned int >( look.bottomV ) << 16;
+    volatile unsigned int & fifo = sr_ndsPackedPort();
+
+    enum { BATCH = 64 };
+    gNDSWallPiece const * visible[BATCH];
+    while ( left > 0 )
+    {
+        int count = 0;
+        for ( ; left > 0 && count < BATCH; --left, ++piece )
+            if ( !sg_ndsView.Invisible( piece->start, piece->end ) )
+                visible[count++] = piece;
+        if ( !count )
+            break;
+
+        if ( look.lineAlpha > 0 )
+        {
+            // a triangle with two equal corners is a line
+            sr_ndsBeginPacked( false, look.lineAlpha, false );
+            for ( int i = 0; i < count; ++i )
+            {
+                gNDSWallPiece const & p = *visible[i];
+                fifo = CMD_COLOR | ( CMD_VERTEX << 8 ) | ( CMD_VERTEX_XY << 16 ) | ( CMD_VERTEX_XY << 24 );
+                fifo = textureMode < 0 ? 0x7fff : look.bright ? brighter( p.color, look.bright ) : p.color;
+                fifo = p.start;
+                fifo = look.height;
+                fifo = p.end;
+                fifo = p.end;
+            }
+            sr_ndsEndPacked( count );
+        }
+
+        sr_ndsBeginPacked( true, 31, textureMode != 0 );
+        for ( int i = 0; i < count; ++i )
+        {
+            // corners: start bottom, start top, end top, end bottom
+            gNDSWallPiece const & p = *visible[i];
+            fifo = CMD_COLOR | ( CMD_TEX << 8 ) | ( CMD_VERTEX << 16 ) | ( CMD_TEX << 24 );
+            fifo = look.bright ? brighter( p.color, look.bright ) : p.color;
+            fifo = p.startU | bottomHigh;
+            fifo = p.start;
+            fifo = 0;
+            fifo = p.startU;
+            fifo = CMD_VERTEX_XZ | ( CMD_TEX << 8 ) | ( CMD_VERTEX_XY << 16 ) | ( CMD_TEX << 24 );
+            fifo = ( p.start & 0xffff ) | heightHigh;
+            fifo = p.endU;
+            fifo = p.end;
+            fifo = p.endU | bottomHigh;
+            fifo = CMD_VERTEX_XZ;
+            fifo = p.end & 0xffff;
+        }
+        sr_ndsEndPacked( count );
+    }
+    sr_ndsPackedDone();
+}
+
+} // namespace
+
+class gNDSWallQueue
+{
+public:
+    void Begin( eCamera const * camera, gCycle const * cycle )
+    {
+        lines_ = quads_ = pieces_ = 0;
+        store_ = 0;
         factor_ = sr_ndsVertexFactorFixed();
         sr_ndsTextureSize( texW_, texH_ );
         whiteLines_ = rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] < 0;
+        sg_ndsView.Update( camera );
 
-        // what is behind the camera, see gCycle::Render
-        cull_ = camera && !badCoordinate( camera->CameraPos() ) && !badCoordinate( camera->CameraDir() );
-        if ( cull_ )
-        {
-            eCoord const & pos = camera->CameraPos();
-            eCoord const & dir = camera->CameraDir();
-            camX_ = toFixed( pos.x );
-            camY_ = toFixed( pos.y );
-            camDirX_ = toFixed( dir.x );
-            camDirY_ = toFixed( dir.y );
-            behind_ = -toFixed( ( 4 + REAL( fabs( camera->CameraZ() ) ) ) * REAL( sqrt( dir.NormSquared() ) ) );
-        }
+        // everything the walls of this cycle have in common
+        simple_ = false;
+        if ( !cycle )
+            return;
+        head_ = cycle->currentWall ? cycle->currentWall->EndPos() : cycle->GetDistance();
+        REAL const length = cycle->ThisWallsLength();
+        limited_ = length > 0;
+        tail_ = cycle->GetDistance() - length;
+        r_ = toFixed( cycle->trailColor_.r_ );
+        g_ = toFixed( cycle->trailColor_.g_ );
+        b_ = toFixed( cycle->trailColor_.b_ );
+        eCoord const cyclePos = const_cast< gCycle * >( cycle )->PredictPosition() - cycle->dir * REAL( gCYCLE_LEN );
+        simple_ = cycle->Alive() && !sg_simpleTrail && !badCoordinate( cyclePos )
+                  && !badCoordinate( cycle->dir ) && !badCoordinate( cycle->skew );
+        if ( simple_ )
+            SetCycle( cyclePos, cycle->dir, cycle->skew );
     }
 
     void Flush()
     {
+        if ( pieces_ )
+        {
+            ndsPieceLook const look = { factor_ >> 16, texH_ << 4, 31, 0 };
+            ndsDrawPieces( piece_, pieces_, look );
+            pieces_ = 0;
+        }
+
         bool const texture = rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0;
         if ( lines_ )
         {
@@ -1199,42 +1406,106 @@ public:
         lines_ = quads_ = 0;
     }
 
+    // straight pieces go there instead of to the screen (0: normal again)
+    void SetStore( std::vector< gNDSWallPiece > * store ) { store_ = store; }
+
+    // A wall without holes of a living cycle, not at the end of a limited trail:
+    // like gNetPlayerWall::RenderList, almost without float. Returns 0 if it's
+    // something else, 1 if it's finished and 2 if it reaches into the fading part
+    // right behind the cycle.
+    int Simple( eCoord const & beg, eCoord const & end, REAL begPos, REAL endPos )
+    {
+        if ( !simple_ || ( limited_ && begPos < tail_ ) || !( begPos < endPos ) )
+            return 0;
+        REAL const begBehind = begPos - head_, endBehind = endPos - head_;
+        if ( badCoordinate( begBehind ) || badCoordinate( endBehind ) || badCoordinate( beg ) || badCoordinate( end ) )
+            return 0;
+
+        int const FADE = int( SEGLEN * gBEG_LEN * NDS_ONE );
+        int from = toFixed( begBehind );
+        int const to = toFixed( endBehind );
+        bool const fading = to > -FADE;
+        if ( to > 0 )
+            return 0;
+
+        int x = toFixed( beg.x ), y = toFixed( beg.y );
+        int const endX = toFixed( end.x ), endY = toFixed( end.y );
+        int tex = toFixed( begPos * REAL( 1 / SEGLEN ) );
+        int const endTex = toFixed( endPos * REAL( 1 / SEGLEN ) );
+
+        // darker in y direction
+        int intensity = NDS_ONE;
+        if ( x == endX )
+            intensity = int( .7 * NDS_ONE );
+        else if ( y != endY )
+        {
+            REAL const xs = ( end.x - beg.x ) * ( end.x - beg.x ), ys = ( end.y - beg.y ) * ( end.y - beg.y );
+            intensity = toFixed( REAL( .7 ) + REAL( .3 ) * xs / ( xs + ys ) );
+        }
+        int const r = mulFixed( r_, intensity ), g = mulFixed( g_, intensity ), b = mulFixed( b_, intensity );
+
+        if ( !fading )
+        {
+            Straight( x, y, endX, endY, tex, endTex, NDS_ONE, r, g, b, NDS_ONE );
+            return 1;
+        }
+
+        if ( from < -FADE )
+        {
+            // only its end is
+            int const part = int( REAL( to + FADE ) / ( endPos - begPos ) );
+            int const middleX = endX - mulFixed( endX - x, part ), middleY = endY - mulFixed( endY - y, part );
+            int const middleTex = int( unsigned( endTex ) - unsigned( mulFixed( to + FADE, int( NDS_ONE / SEGLEN ) ) ) );
+            Straight( x, y, middleX, middleY, tex, middleTex, NDS_ONE, r, g, b, NDS_ONE );
+            x = middleX;
+            y = middleY;
+            tex = middleTex;
+            from = -FADE;
+        }
+        int const scale = int( NDS_ONE / ( SEGLEN * gBEG_LEN ) );
+        Fading( x, y, endX, endY, tex, endTex, NDS_ONE + mulFixed( from, scale ), NDS_ONE + mulFixed( to, scale ),
+                NDS_ONE, r, g, b, NDS_ONE );
+        return 2;
+    }
+
     // straight piece of full height * hfrac
     void Straight( eCoord const & p1, eCoord const & p2, REAL ta, REAL te, REAL hfrac, REAL r, REAL g, REAL b, REAL a )
     {
         if ( badCoordinate( p1 ) || badCoordinate( p2 ) )
             return;
+        Straight( toFixed( p1.x ), toFixed( p1.y ), toFixed( p2.x ), toFixed( p2.y ), toFixed( ta ), toFixed( te ),
+                  toFixed( hfrac ), toFixed( r ), toFixed( g ), toFixed( b ), toFixed( a ) );
+    }
 
-        int x = toFixed( p1.x ), y = toFixed( p1.y );
-        int const endX = toFixed( p2.x ), endY = toFixed( p2.y );
-        int ahead = Ahead( x, y );
-        int const endAhead = Ahead( endX, endY );
-        if ( ahead < 0 && endAhead < 0 )
+    void Straight( int x, int y, int const endX, int const endY, int tex, int const endTex, int const height,
+                   int const r, int const g, int const b, int const a )
+    {
+        unsigned int packed = Pack( x, y );
+        unsigned int const packedEnd = Pack( endX, endY );
+        if ( !store_ && sg_ndsView.Invisible( packed, packedEnd ) )
             return;
 
-        int const height = toFixed( hfrac );
-        int const fr = toFixed( r ), fg = toFixed( g ), fb = toFixed( b );
-        unsigned short const color = packColor( fr, fg, fb );
-
-        rNDSVertex * v = NextLine();
-        Set( v[0], x, y, height, 0, 0, color, to5Bits( toFixed( a ) ) );
-        Set( v[1], endX, endY, height, 0, 0, color, v[0].alpha );
-        if ( whiteLines_ )
-            v[0].color = v[1].color = 0x7fff;
+        unsigned short const color = packColor( r, g, b );
+        // (dying walls are lower and have transparent lines)
+        bool const simple = height == NDS_ONE && a == NDS_ONE;
+        if ( !store_ && !simple )
+        {
+            rNDSVertex * v = NextLine();
+            Set( v[0], x, y, height, 0, 0, whiteLines_ ? 0x7fff : color, to5Bits( a ) );
+            Set( v[1], endX, endY, height, 0, 0, v[0].color, v[0].alpha );
+        }
 
         // split it for the range of the texture coordinates (see above)
-        int tex = toFixed( ta );
-        int const length = int( unsigned( toFixed( te ) ) - unsigned( tex ) );
+        int const length = int( unsigned( endTex ) - unsigned( tex ) );
         int const range = texW_ > 0 ? 2048 / texW_ : 16; // repeats on each side of 0
         int const maxLength = ( 2 * range - 2 ) << 16;
         int const pieces = length <= maxLength ? 1 : ( length - 1 ) / maxLength + 1;
-        int stepX = endX - x, stepY = endY - y, stepTex = length, stepAhead = endAhead - ahead;
+        int stepX = endX - x, stepY = endY - y, stepTex = length;
         if ( pieces > 1 )
         {
             stepX /= pieces;
             stepY /= pieces;
             stepTex /= pieces;
-            stepAhead /= pieces;
         }
         int const bottomV = TexV( height );
         for ( int i = pieces; i > 0; --i )
@@ -1242,12 +1513,22 @@ public:
             bool const last = i == 1;
             int const nextX = last ? endX : x + stepX;
             int const nextY = last ? endY : y + stepY;
-            int const nextAhead = last ? endAhead : ahead + stepAhead;
-            if ( ahead >= 0 || nextAhead >= 0 )
+            unsigned int const nextPacked = last ? packedEnd : Pack( nextX, nextY );
+            int const start = ( tex & 0xffff ) - ( range << 16 );
+            int const u = TexU( start ), nextU = TexU( start + stepTex );
+            gNDSWallPiece const piece = { packed, nextPacked, static_cast< unsigned short >( u ),
+                                          static_cast< unsigned short >( nextU ), color };
+            if ( store_ )
+                store_->push_back( piece );
+            else if ( simple )
             {
-                int const start = ( tex & 0xffff ) - ( range << 16 );
-                int const u = TexU( start ), nextU = TexU( start + stepTex );
-                v = NextQuad();
+                if ( pieces_ >= MAX )
+                    Flush();
+                piece_[pieces_++] = piece;
+            }
+            else if ( pieces == 1 || !sg_ndsView.Invisible( packed, nextPacked ) )
+            {
+                rNDSVertex * v = NextQuad();
                 Set( v[0], x, y, 0, u, bottomV, color, 31 );
                 Set( v[1], x, y, height, u, 0, color, 31 );
                 Set( v[2], nextX, nextY, height, nextU, 0, color, 31 );
@@ -1255,7 +1536,7 @@ public:
             }
             x = nextX;
             y = nextY;
-            ahead = nextAhead;
+            packed = nextPacked;
             tex = int( unsigned( tex ) + unsigned( stepTex ) );
         }
     }
@@ -1267,48 +1548,61 @@ public:
         if ( badCoordinate( p1 ) || badCoordinate( p2 ) || badCoordinate( cyclePos ) || badCoordinate( cycleDir )
              || badCoordinate( cycleSkew ) || badCoordinate( ra ) || badCoordinate( re ) )
             return;
+        SetCycle( cyclePos, cycleDir, cycleSkew );
+        Fading( toFixed( p1.x ), toFixed( p1.y ), toFixed( p2.x ), toFixed( p2.y ), toFixed( ta ), toFixed( te ),
+                toFixed( ra ), toFixed( re ), toFixed( hfrac ), toFixed( r ), toFixed( g ), toFixed( b ), toFixed( a ) );
+    }
 
-        int x = toFixed( p1.x ), y = toFixed( p1.y );
-        int const endX = toFixed( p2.x ), endY = toFixed( p2.y );
-        int const cycleX = toFixed( cyclePos.x ), cycleY = toFixed( cyclePos.y );
-        if ( Ahead( x, y ) < 0 && Ahead( endX, endY ) < 0 && Ahead( cycleX, cycleY ) < 0 )
+    void Fading( int x, int y, int const endX, int const endY, int tex, int const endTex, int rat, int const endRat,
+                 int const height, int const r, int const g, int const b, int const a )
+    {
+        if ( store_ )
+            return; // (ClearDisplayList() was called, the wall won't be stored)
+        if ( cycleOutside_ && ( cycleOutside_ & sg_ndsView.OutsideWide( Position( x ), Position( y ) )
+                                              & sg_ndsView.OutsideWide( Position( endX ), Position( endY ) ) ) )
             return;
 
-        int const SEGS = 5;
-        int const stepX = ( endX - x ) / SEGS, stepY = ( endY - y ) / SEGS;
-        int rat = toFixed( ra );
-        int const stepRat = ( toFixed( re ) - rat ) / SEGS;
-        int tex = toFixed( ta );
-        int const stepTex = int( unsigned( toFixed( te ) ) - unsigned( tex ) ) / SEGS;
+        // 5 segments for the whole faded length, fewer for shorter pieces: there
+        // are dozens of those behind a cycle that turns all the time
+        int segments = ( ( endRat - rat ) * 5 + NDS_ONE - 1 ) >> 16;
+        if ( segments > 5 )
+            segments = 5;
+        int stepX = endX - x, stepY = endY - y, stepRat = endRat - rat;
+        int stepTex = int( unsigned( endTex ) - unsigned( tex ) );
+        if ( segments > 1 )
+        {
+            stepX /= segments;
+            stepY /= segments;
+            stepRat /= segments;
+            stepTex /= segments;
+        }
+        else
+            segments = 1;
         tex &= 0xffff;
 
-        int const dirX = toFixed( cycleDir.x ), dirY = toFixed( cycleDir.y ), skew = toFixed( cycleSkew );
-        int const height = toFixed( hfrac );
-        int const fr = toFixed( r ), fg = toFixed( g ), fb = toFixed( b ), fa = toFixed( a );
-        unsigned short const lineColor = whiteLines_ ? 0x7fff : packColor( fr, fg, fb );
         int const bottomV = TexV( height );
 
         rNDSVertex bottom, top, line;
-        for ( int i = 0; i <= SEGS; ++i )
+        for ( int i = 0; i <= segments; ++i )
         {
             int const rat2 = mulFixed( rat, rat );
 
             // the wall bends towards the cycle, gets lower, brighter, and
             // more transparent and leans to the side with it
             int const bend = ( mulFixed( rat, 13107 ) + rat2 ) >> 1; // (.2 rat + rat^2)/2
-            int const px = x + mulFixed( cycleX - x, bend );
-            int const py = y + mulFixed( cycleY - y, bend );
+            int const px = x + mulFixed( cycleX_ - x, bend );
+            int const py = y + mulFixed( cycleY_ - y, bend );
             int const h = mulFixed( height, 65536 - ( rat2 >> 1 ) );
-            int const lean = mulFixed( mulFixed( h, skew ), rat2 );
-            int const alpha = to5Bits( mulFixed( fa, 65536 - rat2 ) );
-            unsigned short const color = packColor( fr + rat2, fg + rat2, fb + rat2 );
+            int const lean = mulFixed( mulFixed( h, skew_ ), rat2 );
+            int const alpha = to5Bits( mulFixed( a, 65536 - rat2 ) );
+            unsigned short const color = packColor( r + rat2, g + rat2, b + rat2 );
             int const u = TexU( tex );
 
             rNDSVertex const lastBottom = bottom, lastTop = top, lastLine = line;
             Set( bottom, px, py, 0, u, bottomV, color, alpha );
-            Set( top, px + mulFixed( lean, dirY ), py - mulFixed( lean, dirX ), h, u, 0, color, alpha );
+            Set( top, px + mulFixed( lean, dirY_ ), py - mulFixed( lean, dirX_ ), h, u, 0, color, alpha );
             line = top;
-            line.color = lineColor;
+            line.color = whiteLines_ ? 0x7fff : packColor( r, g, b );
 
             if ( i > 0 )
             {
@@ -1332,10 +1626,14 @@ public:
         }
     }
 private:
-    // negative if the point is behind the camera
-    int Ahead( int x, int y ) const
+    void SetCycle( eCoord const & pos, eCoord const & dir, REAL skew )
     {
-        return cull_ ? mulFixed( x - camX_, camDirX_ ) + mulFixed( y - camY_, camDirY_ ) - behind_ : 0;
+        cycleX_ = toFixed( pos.x );
+        cycleY_ = toFixed( pos.y );
+        dirX_ = toFixed( dir.x );
+        dirY_ = toFixed( dir.y );
+        skew_ = toFixed( skew );
+        cycleOutside_ = sg_ndsView.OutsideWide( Position( cycleX_ ), Position( cycleY_ ) );
     }
 
     int TexU( int u ) const { return ( u * texW_ ) >> 12; }
@@ -1345,6 +1643,11 @@ private:
     {
         int i = static_cast< int >( ( static_cast< long long >( f ) * factor_ ) >> 32 );
         return i > 32767 ? 32767 : ( i < -32768 ? -32768 : i );
+    }
+
+    unsigned int Pack( int x, int y ) const
+    {
+        return static_cast< unsigned short >( Position( x ) ) | ( static_cast< unsigned int >( Position( y ) ) << 16 );
     }
 
     void Set( rNDSVertex & v, int x, int y, int z, int texU, int texV, unsigned short color, int alpha ) const
@@ -1375,18 +1678,104 @@ private:
     enum { MAX = 32 };
     rNDSVertex line_[2 * MAX], quad_[4 * MAX];
     int lines_, quads_;
+    gNDSWallPiece piece_[MAX];
+    int pieces_;
     int factor_, texW_, texH_;
-    int camX_, camY_, camDirX_, camDirY_, behind_;
-    bool cull_, whiteLines_;
+    bool whiteLines_;
+    std::vector< gNDSWallPiece > * store_;
+
+    // of the cycle, see Begin()
+    bool simple_, limited_;
+    REAL head_, tail_;
+    int r_, g_, b_;
+    int cycleX_, cycleY_, dirX_, dirY_, skew_, cycleOutside_;
 };
 
-ndsWallQueue sg_ndsWallQueue;
+static gNDSWallQueue sg_ndsWallQueue;
 
-} // namespace
+// ---- finished walls ----
 
-void sg_ndsBeginWalls( eCamera const * camera )
+bool gNDSWallStore::Store( gNetPlayerWall * wall )
 {
-    sg_ndsWallQueue.Begin( camera );
+    size_t const old = pieces_.size();
+    sg_ndsWallQueue.SetStore( &pieces_ );
+    wall->RenderList( true, gNetPlayerWall::gWallRenderMode_Both );
+    sg_ndsWallQueue.SetStore( 0 );
+
+    // it noticed that it's not finished yet
+    if ( !wall->CanHaveDisplayList() )
+    {
+        pieces_.resize( old );
+        return false;
+    }
+
+    owners_.resize( pieces_.size(), wall );
+    REAL const begin = wall->BegPos();
+    if ( begin < firstPos_ )
+        firstPos_ = begin;
+    return true;
+}
+
+void gNDSWallStore::Remove( gNetPlayerWall const * wall )
+{
+    for ( size_t i = 0; i < owners_.size(); )
+    {
+        if ( owners_[i] != wall )
+        {
+            ++i;
+            continue;
+        }
+        owners_[i] = owners_.back();
+        pieces_[i] = pieces_.back();
+        owners_.pop_back();
+        pieces_.pop_back();
+    }
+}
+
+void gNDSWallStore::Clear()
+{
+    // (really frees the memory)
+    std::vector< gNDSWallPiece >().swap( pieces_ );
+    std::vector< gNetPlayerWall const * >().swap( owners_ );
+    firstPos_ = NOTHING;
+}
+
+bool gNDSWallStore::Outdated()
+{
+    int width, height;
+    sr_ndsTextureSize( width, height );
+    int const now[4] = { sr_ndsVertexFactorFixed(), width, height, rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] };
+    if ( !memcmp( now, madeFor_, sizeof( now ) ) )
+        return false;
+    memcpy( madeFor_, now, sizeof( now ) );
+    return true;
+}
+
+void gNDSWallStore::Render( REAL vanished ) const
+{
+    ndsPieceLook look = { sr_ndsVertexFactorFixed() >> 16, madeFor_[2] << 4, 31, 0 };
+    if ( vanished >= 0 )
+    {
+        // walls of dead cycles sink into the ground, see RenderNormal
+        int const left = toFixed( 1 - vanished );
+        if ( left <= 0 )
+            return;
+        look.height = static_cast< int >( ( static_cast< long long >( left ) * madeFor_[0] ) >> 32 );
+        look.bottomV = ( left * madeFor_[2] ) >> 12;
+        look.bright = to5Bits( toFixed( REAL( .5 ) / ( vanished + REAL( .5 ) ) ) );
+        look.lineAlpha = to5Bits( left );
+    }
+    ndsDrawPieces( pieces_.data(), pieces_.size(), look );
+}
+
+static int sg_ndsSimpleWall( eCoord const & beg, eCoord const & end, REAL begPos, REAL endPos )
+{
+    return sg_ndsWallQueue.Simple( beg, end, begPos, endPos );
+}
+
+void sg_ndsBeginWalls( eCamera const * camera, gCycle const * cycle )
+{
+    sg_ndsWallQueue.Begin( camera, cycle );
 }
 
 void sg_ndsEndWalls()
@@ -1686,7 +2075,11 @@ REAL gPlayerWall::LocalToGlobal( REAL a ) const
 
 void gNetPlayerWall::ClearDisplayList( int inhibitThis, int inhibitCycle )
 {
-#ifndef DEDICATED
+#if defined( __NDS__ ) && !defined( DEDICATED )
+    if ( stored_ && cycle_ )
+        cycle_->displayList_.Unstore( this );
+    displayListInhibition_ = inhibitThis;
+#elif !defined( DEDICATED )
     if ( CanHaveDisplayList() && cycle_ && inhibitCycle >= 0 )
     {
         cycle_->displayList_.Clear( inhibitCycle );
@@ -2368,6 +2761,10 @@ gPlayerWall *gNetPlayerWall::Wall(){
 
 void gNetPlayerWall::ReleaseData()
 {
+#if defined( __NDS__ ) && !defined( DEDICATED )
+    if ( stored_ && cycle_ )
+        cycle_->displayList_.Unstore( this );
+#endif
     Remove();
 
     if (this->cycle_){
@@ -2855,7 +3252,10 @@ void gNetPlayerWall::BlowHole	( REAL beg, REAL end, gExplosion * holer )
 {
     CHECKWALL;
 
-#ifndef DEDICATED
+#ifdef __NDS__
+    // storing it again is cheap, drawing it unfinished isn't
+    ClearDisplayList(4);
+#elif !defined( DEDICATED )
     ClearDisplayList(60);
 #endif
 

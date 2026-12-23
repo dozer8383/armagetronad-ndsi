@@ -45,6 +45,9 @@ class gTextureCycle;
 class gSensor;
 class gNetPlayerWall;
 class gPlayerWall;
+#if defined( __NDS__ ) && !defined( DEDICATED )
+#include "gNDSWallStore.h"
+#endif
 class eTempEdge;
 class gJoystick;
 class eSoundPlayer;
@@ -144,6 +147,11 @@ public:
         return wallList_ || wallsWithDisplayList_;
     }
 
+#ifdef __NDS__
+    //! the wall changes or vanishes: takes it out of the store, back into the list of all walls
+    void Unstore( gNetPlayerWall * wall );
+#endif
+
     void Clear( int inhibit = 0 )
     {
         displayList_.Clear( inhibit );
@@ -151,6 +159,11 @@ public:
 private:
     gNetPlayerWall *                wallList_;                      //!< linked list of all walls
     gNetPlayerWall *                wallsWithDisplayList_;          //!< linked list of all walls with display list    
+#ifdef __NDS__
+    void UnstoreAll();
+
+    gNDSWallStore                   store_;                         //!< what wallsWithDisplayList_ looks like
+#endif
     rDisplayList                    displayList_;                   //!< combined display list
     REAL                            wallsWithDisplayListMinDistance_; //!< minimal distance of the walls with display list
     int                             wallsInDisplayList_;            //!< number of walls in the current display list
@@ -164,6 +177,7 @@ class gCycle: public gCycleMovement
     friend class gNetPlayerWall;
     friend class gDestination;
     friend class gCycleWallRenderer;
+    friend class gNDSWallQueue;
 
     eSoundPlayer *engine; //!< engine sound
 

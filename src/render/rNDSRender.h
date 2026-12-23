@@ -86,6 +86,21 @@ bool sr_ndsModelviewActive(); // false in projection mode
 // 20.12 fixed point; it is behind the camera if w <= 0
 void sr_ndsClipOrigin( int & x, int & y, int & w );
 
+// The fastest way: finished commands in hardware units, packed four per word as
+// the hardware wants them. Between Begin and End write them to the port; only
+// colors, texture coordinates and vertices of complete polygons, starting with a
+// color. Not for display lists. Call Done after the last End.
+void sr_ndsBeginPacked( bool quads, int alpha, bool texture ); // otherwise triangles; alpha 1..31
+void sr_ndsEndPacked( int polygons );
+void sr_ndsPackedDone();
+inline volatile unsigned int & sr_ndsPackedPort() { return *reinterpret_cast< volatile unsigned int * >( 0x04000400 ); }
+
+unsigned int sr_ndsFrame(); // changes with every frame
+
+// projection * modelview, 20.12 fixed point: hardware units to clip coordinates.
+// x = m[0] * vx + m[4] * vy + m[8] * vz + m[12] and so on. False if unknown.
+bool sr_ndsClipMatrix( int m[16] );
+
 // polygons submitted this frame (hardware limit: 2048 polys / 6144 vertices)
 int sr_ndsPolygonCount();
 void sr_ndsResetPolygonCount();

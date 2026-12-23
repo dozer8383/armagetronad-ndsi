@@ -4164,6 +4164,9 @@ gCycleWallsDisplayListManager::gCycleWallsDisplayListManager()
 
 gCycleWallsDisplayListManager::~gCycleWallsDisplayListManager()
 {
+#ifdef __NDS__
+    UnstoreAll();
+#endif
     while(wallList_)
         wallList_->Remove();
     while(wallsWithDisplayList_)
@@ -4181,6 +4184,113 @@ bool gCycleWallsDisplayListManager::CannotHaveList( REAL distance, gCycle const 
             ( cycle->ThisWallsLength() > 0 && cycle->GetDistance() - cycle->ThisWallsLength() > distance );
 }
 
+#ifdef __NDS__
+// The DS keeps finished walls as GPU commands, one by one (see gNDSWallStore).
+// wallsWithDisplayList_ has those, wallList_ the ones that still change.
+void gCycleWallsDisplayListManager::Unstore( gNetPlayerWall * wall )
+{
+    store_.Remove( wall );
+    wall->stored_ = false;
+    wall->displayListInhibition_ = 2;
+    wall->Insert( wallList_ );
+}
+
+void gCycleWallsDisplayListManager::UnstoreAll()
+{
+    while ( wallsWithDisplayList_ )
+    {
+        gNetPlayerWall * wall = wallsWithDisplayList_;
+        wall->stored_ = false;
+        wall->Insert( wallList_ );
+    }
+    store_.Clear();
+}
+
+void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * cycle )
+{
+    if ( !Walls() )
+        return;
+
+    dir_eWall_select();
+    glDisable( GL_CULL_FACE );
+
+    // walls of dead cycles sink into the ground, see gNetPlayerWall::RenderNormal
+    REAL vanished = -1;
+    if ( !cycle->Alive() && gCycle::WallsStayUpDelay() >= 0 )
+    {
+        vanished = ( se_GameTime() - cycle->DeathTime() - gCycle::WallsStayUpDelay() ) * 2;
+        if ( vanished > 1 )
+        {
+            UnstoreAll();
+            while ( wallList_ )
+                wallList_->Remove();
+            return;
+        }
+    }
+
+    if ( store_.Outdated() )
+        UnstoreAll();
+
+    REAL const length = cycle->ThisWallsLength();
+    bool const limited = length > 0;
+    REAL const tail = cycle->GetDistance() - length;
+
+    // the end of the trail has reached some of the finished walls
+    if ( limited && wallsWithDisplayList_ && store_.FirstPos() < tail )
+    {
+        REAL first = gNDSWallStore::NOTHING;
+        gNetPlayerWall * run = wallsWithDisplayList_;
+        while ( run )
+        {
+            gNetPlayerWall * next = run->Next();
+            REAL const begin = run->BegPos();
+            if ( begin < tail )
+                Unstore( run );
+            else if ( begin < first )
+                first = begin;
+            run = next;
+        }
+        store_.SetFirstPos( first );
+    }
+
+    sg_ndsBeginWalls( camera, cycle );
+
+    REAL const lastTail = cycle->GetDistance() - ( limited ? cycle->MaxWallsLength() : 0 );
+    gNetPlayerWall * run = wallList_;
+    while ( run )
+    {
+        gNetPlayerWall * next = run->Next();
+        if ( run->CanHaveDisplayList() && vanished < 0 && !( limited && run->BegPos() < tail ) )
+        {
+            // finished since the last frame
+            if ( run->BegPos() + EPS < run->EndPos() && store_.Store( run ) )
+            {
+                run->stored_ = true;
+                run->Insert( wallsWithDisplayList_ );
+            }
+        }
+        else if ( limited && lastTail > run->EndPos() )
+        {
+            // wall has expired, remove it
+            run->Remove();
+        }
+        run = next;
+    }
+
+    store_.Render( vanished );
+
+    // the rest
+    run = wallList_;
+    while ( run )
+    {
+        gNetPlayerWall * next = run->Next();
+        if ( run->BegPos() + EPS < run->EndPos() )
+            run->RenderList( true, gNetPlayerWall::gWallRenderMode_Both );
+        run = next;
+    }
+    sg_ndsEndWalls();
+}
+#else
 void gCycleWallsDisplayListManager::RenderAllWithDisplayList( eCamera const * camera, gCycle * cycle )
 {
     dir_eWall_select();
@@ -4300,22 +4410,6 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
         return;
     }
 
-#ifdef __NDS__
-    {
-        // (what goes into a display list is seen from other places later)
-        sg_ndsBeginWalls( rDisplayList::IsRecording() ? 0 : camera );
-        gNetPlayerWall * run = list;
-        while( run )
-        {
-            gNetPlayerWall * next = run->Next();
-            if (run->BegPos() + EPS < run->EndPos())
-                run->RenderList(true, gNetPlayerWall::gWallRenderMode_Both);
-            run = next;
-        }
-        sg_ndsEndWalls();
-    }
-#else
-
     // first, render all lines
     sr_DepthOffset(true);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
@@ -4345,7 +4439,6 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     }
 
     RenderEnd();
-#endif
 }
 
 void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * cycle )
@@ -4356,6 +4449,7 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     // then, render the rest
     RenderAll( camera, cycle, wallList_ );
 }
+#endif
 
 void gCycle::Render(const eCamera *cam){
     NDS_POLYS( NDS_POLY_CYCLES );
