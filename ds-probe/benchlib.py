@@ -116,6 +116,8 @@ def par(cmds, timeout=900):
 # server (reaches the hardware's vertex limit with builds before the split fix)
 NS = "CLIENT='SPARKS 0'"
 HEAVY = NS + " EXTRA='CYCLE_RUBBER 200;SP_WALLS_LENGTH -1;WALLS_LENGTH -1;SP_WALLS_STAY_UP_DELAY 8;WALLS_STAY_UP_DELAY 8'"
+# everybody comes back after dying, rounds of several minutes (needs "onlinebench.sh build-dm")
+DM = 'SERVER=dm ' + NS + " EXTRA='SP_GAME_TYPE 0;GAME_TYPE 0;SP_FINISH_TYPE 0;FINISH_TYPE 0;CYCLE_RUBBER 5;SP_WALLS_LENGTH 400;WALLS_LENGTH 400;SP_WALLS_STAY_UP_DELAY 2;WALLS_STAY_UP_DELAY 2'"
 HEAVY2 = NS + " EXTRA='CYCLE_RUBBER 1000;SP_WALLS_LENGTH -1;WALLS_LENGTH -1;SP_SIZE_FACTOR -2;SIZE_FACTOR -2'"
 
 

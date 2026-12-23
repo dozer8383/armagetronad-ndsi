@@ -50,14 +50,14 @@ struct rNDSImage
     rNDSImage(): width( 0 ), height( 0 ), format( 0 ), color0Transparent( false ) {}
 };
 
-struct rNDSTexels;
+struct rNDSRecolored;
 
 //! a texture in VRAM
 struct rNDSTexture
 {
     int          name;      // libnds texture name, 0 = not loaded
-    rNDSTexels * shared;    // texels shared with other textures (name only
-                            // holds the palette then), 0 = name has its own
+    rNDSRecolored * shared; // shared with other textures of the same look (see
+                            // sr_ndsUploadRecolored), 0 = has its own VRAM
     unsigned int texParam;  // TEXIMAGE_PARAM word
     unsigned int palParam;  // PLTT_BASE word
     int          width, height;
@@ -90,8 +90,9 @@ bool sr_ndsUploadSurface( SDL_Surface const * surface, bool repeatS, bool repeat
 bool sr_ndsColorChart( rNDSImage const & image, rNDSImage & chart );
 
 // uploads the image with the colors from the processed chart (opaque). All
-// textures made from the same image share its texels in VRAM, each only adds a
-// palette (512 bytes). The image has to exist as long as the textures.
+// textures made from the same image share its texels in VRAM, those with the same
+// colors also the palette (512 bytes). It stays there for the next one when they
+// are gone, so the image must never be deleted.
 bool sr_ndsUploadRecolored( rNDSImage const & image, SDL_Surface const * chart,
                             bool repeatS, bool repeatT, rNDSTexture & tex );
 

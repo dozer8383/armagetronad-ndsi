@@ -12,12 +12,21 @@
 # CLIENT='A 1;B 2' settings on the DS (e.g. CLIENT='SPARKS 0').
 # TURNS=N first makes the player turn left and right N times, once a second
 # (turns are acknowledged by the server, driving straight sends nothing).
-# The server binary comes from replaytest.sh (run its "base" once).
+# The server binary comes from replaytest.sh (run its "base" once). SERVER=dm: a
+# deathmatch where everybody comes back 0.5 s after dying, so that rounds go on
+# until LIMIT_TIME; made by "onlinebench.sh build-dm".
 set -e
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$TOOLS/../.." && pwd)
 WORK=$ROOT/build/replaytest
 DATA=$ROOT/ds-port/game/nitrofs
+if [ "$1" = build-dm ]; then
+    # (compiles the game's own switch for it into the server of the last replaytest.sh)
+    cd "$WORK/src/build/b"; OBJ=src/tron/libtron_a-gGame.o; rm -f $OBJ
+    make -j"$(nproc)" CXXFLAGS="$(sed -n 's/^CXXFLAGS = //p' src/Makefile | head -1) -DRESPAWN_HACK" > make.log 2>&1
+    cp src/armagetronad_main "$WORK/bin/dm"; rm -f $OBJ
+    exit
+fi
 ROM=$(realpath "$1"); NAME=$2; SECS=${3:-80}; OUT=$(realpath "${OUT:-.}")
 PORT=${PORT:-4601}
 SD=${MELON_SD:-$HOME/.local/share/melonDS-dsi/sd.img}
@@ -39,7 +48,7 @@ ${p}LIMIT_SCORE 100000
 ${p}LIMIT_TIME 1000"; done)
 $(echo "$EXTRA" | tr ';' '\n')
 E
-"$WORK/bin/base" --datadir "$DATA/data" --configdir "$DATA/config" --userconfigdir "$D/cfg" \
+"$WORK/bin/${SERVER:-base}" --datadir "$DATA/data" --configdir "$DATA/config" --userconfigdir "$D/cfg" \
     --userdatadir "$D/data" --vardir "$D/var" --resourcedir "$WORK/src/build/b/resource" \
     > "$D/server.log" 2>&1 < /dev/null &
 PIDS=$!

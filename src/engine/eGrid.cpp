@@ -2076,6 +2076,51 @@ void eGrid::SimplifyNum(int e){
 
 #endif // SIMPLIFY
 
+#ifdef __NDS__
+// The version below does a fixed, small amount of work per call, and it's called
+// once per frame. That was made for 60 frames per second and more. A DS with 15
+// can't keep up: walls of dead cycles are only freed when their edges get visited
+// here, and with them the cycles. In a deathmatch the memory was full after four
+// minutes. Here, the time decides instead.
+void eGrid::SimplifyAll( int )
+{
+    // Faces with negative area: only a part of them per frame. A face that gets a
+    // little better each time, but never good, keeps this going for minutes, and
+    // looking at all of them takes up to 0.2 seconds.
+    static int face = 0, facesLeft = 0;
+    if ( requestCleanup )
+    {
+        requestCleanup = false;
+        facesLeft = faces.Len();
+    }
+    for ( int n = 50; n > 0 && facesLeft > 0 && faces.Len() > 0; --n )
+    {
+        --facesLeft;
+        if ( --face < 0 || face >= faces.Len() )
+            face = faces.Len() - 1;
+        if ( faces( face )->CorrectArea() )
+            facesLeft = faces.Len(); // that may have an influence on others
+    }
+
+    // visit every edge once in this many seconds
+    REAL const period = 3;
+    static double last = 0;
+    double const now = tSysTimeFloat();
+    REAL elapsed = now - last;
+    last = now;
+    if ( !( elapsed > 0 && elapsed < .25f ) )
+        elapsed = .25f;
+
+    static int counter = 0;
+    int const count = 4 + int( edges.Len() * elapsed / period );
+    for ( int i = count; i > 0; --i )
+    {
+        if ( --counter < 0 || counter >= edges.Len() )
+            counter = edges.Len() - 1;
+        SimplifyNum( counter );
+    }
+}
+#else
 void eGrid::SimplifyAll(int count){
     if (requestCleanup)
     {
@@ -2099,6 +2144,7 @@ void eGrid::SimplifyAll(int count){
         SimplifyNum(counter);
     }
 }
+#endif
 
 
 

@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "wall boxes" commit
+are out of date; this file is current as of the "out of memory" commit
 (2026-12-22).
 
 ## 1. The project
@@ -264,9 +264,10 @@ Done so far (commits in order):
 | ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs. Console: see below |
 | online start | cockpit file parsed at startup, loading pauses don't count as ping (below) | no ~1.1 s freeze in the first frame of the first round; other players' lag-o-meters normal from the start |
 | online freezes | patched dswifi, limit for the camera's search along walls (below) | none in 30 min of emulated online play |
-| text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms. **Not measured on the console yet** |
-| trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3. **Not measured on the console yet** |
-| wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps. **Not measured on the console yet** |
+| text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms. Console: see below |
+| trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3. Console: see below |
+| wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps. Console: see below |
+| out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash after 3–4 minutes of a deathmatch round, reported by the user and reproduced: gone. Emulated deathmatch, 6.4 minutes: least free memory 0.7 → 7+ MB, 4–6 fps at the end of a round → 17+ |
 
 **Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
 16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
@@ -483,6 +484,38 @@ score label, meters and part of the console are in "other" above):
   second. A profile.txt from such a server would show what it is.
 - Free heap online settles at ~8.4 MB (4 minutes watched), no leak.
 
+**Console log of c936353 and 9f16a23 (2026-12-22, deathmatch; build/dsi-logs/
+dsi-2026-12-22-c.txt)**, ms per frame, seconds with the triangle loop (below) left
+out; different rounds, so only roughly comparable:
+
+| build | fps | net | sim | draw (trails) | other | Move |
+|---|---|---|---|---|---|---|
+| 9f16a23 text, 218 s | 13.8 | 7.0 | 40.4 | 20.6 (11.4) | 4.5 | 249 µs |
+| 9f16a23 text, 51 s | 17.3 | 7.2 | 25.9 | 20.5 (12.3) | 4.2 | 199 µs |
+| c936353 wall boxes, 281 s | 19.6 | 5.8 | 26.7 | 13.7 (4.6) | 4.7 | 179 µs |
+
+Out of memory in detail:
+- A cycle stays in memory until all pieces of its walls are gone from the grid.
+  Those go when `eGrid::SimplifyAll` visits their edge: 1 edge per frame plus 2 per
+  new wall, 10 at most. Enough at 60 fps and more; at 15 fps new walls came
+  faster, and every one splits edges of the old ones. End of the emulated game: 102
+  cycles, 1300 walls, 53000 grid edges. On the DS it now visits all edges once in 3
+  seconds; the grid stays at 500–2000 edges (0.3 ms per frame, 1–2 in busy ones).
+- `requestCleanup` made it check all faces for negative area in every frame, for as
+  long as any face still got better. In the user's log this ran for 5–25 seconds at a
+  time, 5–176 ms per frame, growing with the grid. Now 50 faces per frame. (That was
+  the lag, not the messages about textures that came with it.)
+- 512 bytes of palette per texture: "tinted texture upload failed" after ~60 cycles.
+  `rNDSRecolored` (rNDSTexture.cpp) shares them between textures of the same look
+  and keeps unused ones until space is needed. Tested with a limit of 40 and new
+  colors all the time: 532 freed over 24 rounds, no failure.
+- Still growing: dead cycles and their walls as network objects (without anything in
+  the grid) until the server deletes them, ~130 KB per minute of a round. Enough for
+  ~50 minutes.
+- PC and server code unchanged (all `__NDS__`).
+- Test: `SERVER=dm onlinebench.sh`, `DM` in benchlib.py. The other benchmarks have
+  short rounds without respawns and can't show any of this.
+
 Wall boxes in detail (results bit for bit the same, replaytest.sh: 10.8 million
 values):
 - `eGrid::wallsNotYetInserted`: on a client, predicted walls stay in it until the
@@ -547,9 +580,6 @@ Recommended next tasks, in order:
 
 ## 8. Other open items
 
-- Free memory falls by ~150 KB every 10 s during an online round (11.0 → 8.4 MB
-  in 110 s on the console) and comes back with the next round. A round of over
-  ~9 minutes could run out; never seen, just extrapolated.
 - Round changes still stop the game for 0.3–0.8 s (cache simulation).
 
 - **Minimap without trails and arena border** (never worked on the DS). Idea:
@@ -606,7 +636,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  wall boxes: rays skip far away walls outside of the grid, fewer face checks
+(this)  out of memory in long rounds: clean up by time, shared palettes
+c936353 wall boxes: rays skip far away walls outside of the grid, fewer face checks
 eed8773 trail store: finished walls converted once, invisible ones skipped
 9f16a23 text: display lists for finished texts, cheap string appends
 b228588 online freezes: patched dswifi, camera search limited; tocard.sh

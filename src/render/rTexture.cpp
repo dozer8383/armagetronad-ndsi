@@ -700,11 +700,9 @@ rISurfaceTexture::rISurfaceTexture( int group, bool repx, bool repy, bool storeA
 rISurfaceTexture::~rISurfaceTexture( void )
 {
 #ifdef __NDS__
-    if ( ndsTex_.name )
-    {
+    if ( ndsTex_.name && !ndsTex_.shared ) // (shared ones stay in VRAM)
         rDisplayList::ClearAll(); // lists reference its VRAM
-        sr_ndsUnloadTexture( ndsTex_ );
-    }
+    sr_ndsUnloadTexture( ndsTex_ );
 #else
     if (tint_.IsValid() )
     {
@@ -1019,10 +1017,8 @@ void rISurfaceTexture::OnSelect( bool enforce )
 void rISurfaceTexture::OnUnload( void )
 {
 #if defined(__NDS__) && !defined(DEDICATED)
-    if ( ndsTex_.name )
-    {
+    if ( ndsTex_.name && !ndsTex_.shared )
         rDisplayList::ClearAll(); // lists reference its VRAM
-    }
     sr_ndsUnloadTexture( ndsTex_ );
     textureModeLast_=-100;
     rITexture::OnUnload();

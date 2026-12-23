@@ -32,6 +32,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rNDSTexture.h"
 #include "rNDSRender.h"
 #include "rNDSSDL.h"
+#include "rDisplayList.h"
 #include "rGL.h"
 
 #include <algorithm>
@@ -49,10 +50,22 @@ struct rNDSTexels
     int users;
 };
 
+//! such a texture: texels with a palette. Textures that look the same share it.
+//! It stays in VRAM without users, until the space is needed: cycles come back
+//! with the same colors after they died.
+struct rNDSRecolored
+{
+    rNDSTexels * texels;
+    u16 palette[256];
+    rNDSTexture tex; // a libnds texture without texels, just to hold the palette
+    int users;
+};
+
 namespace
 {
 
 std::vector< rNDSTexels * > sharedTexels;
+std::vector< rNDSRecolored * > recolored;
 
 struct NtxHeader
 {
@@ -147,6 +160,62 @@ void ReleaseTexels( rNDSTexels * t )
     sharedTexels.erase( std::find( sharedTexels.begin(), sharedTexels.end(), t ) );
     sr_ndsUnloadTexture( t->tex );
     delete t;
+}
+
+void DeleteRecolored( rNDSRecolored * r )
+{
+    sr_ndsUnloadTexture( r->tex );
+    ReleaseTexels( r->texels );
+    delete r;
+}
+
+// frees the VRAM of recolored textures nobody uses at the moment
+bool DeleteUnused()
+{
+    size_t kept = 0;
+    for ( rNDSRecolored * r : recolored )
+    {
+        if ( r->users > 0 )
+            recolored[kept++] = r;
+        else
+            DeleteRecolored( r );
+    }
+    bool const any = kept < recolored.size();
+    recolored.resize( kept );
+    if ( any )
+        rDisplayList::ClearAll(); // lists may still select them
+    return any;
+}
+
+rNDSRecolored * CreateRecolored( rNDSImage const & image, u16 const * palette, bool repeatS, bool repeatT )
+{
+    rNDSTexels * texels = GetTexels( image, repeatS, repeatT );
+    if ( !texels )
+        return 0; // out of VRAM
+
+    rNDSTexture tex;
+    int pal = 0;
+    glGenTextures( 1, &tex.name );
+    glBindTexture( 0, tex.name );
+    if ( !tex.name || !glColorTableEXT( 0, 0, 256, 0, 0, palette )
+         || !glGetColorTableParameterEXT( 0, GL_COLOR_TABLE_FORMAT_EXT, &pal ) )
+    {
+        sr_ndsUnloadTexture( tex );
+        ReleaseTexels( texels );
+        return 0;
+    }
+    tex.texParam = texels->tex.texParam;
+    tex.palParam = pal;
+    tex.width    = image.width;
+    tex.height   = image.height;
+
+    rNDSRecolored * r = new rNDSRecolored;
+    r->texels = texels;
+    memcpy( r->palette, palette, sizeof( r->palette ) );
+    r->tex = tex;
+    r->users = 0;
+    recolored.push_back( r );
+    return r;
 }
 
 inline u8 Expand5( int c ) { return static_cast< u8 >( ( c << 3 ) | ( c >> 2 ) ); }
@@ -284,27 +353,23 @@ bool sr_ndsUploadRecolored( rNDSImage const & image, SDL_Surface const * chart,
     for ( int i = 0; i < 256; ++i, in += 4 )
         palette[i] = RGB15( in[0] >> 3, in[1] >> 3, in[2] >> 3 );
 
-    rNDSTexels * texels = GetTexels( image, repeatS, repeatT );
-    if ( !texels )
-        return false; // out of VRAM
+    rNDSRecolored * found = 0;
+    for ( rNDSRecolored * r : recolored )
+        if ( r->texels->image == &image && r->texels->repeatS == repeatS && r->texels->repeatT == repeatT
+             && !memcmp( r->palette, palette, sizeof( palette ) ) )
+            found = r;
 
-    // a libnds texture without texels, just to hold the palette
-    int pal = 0;
-    glGenTextures( 1, &tex.name );
-    glBindTexture( 0, tex.name );
-    if ( !tex.name || !glColorTableEXT( 0, 0, 256, 0, 0, palette )
-         || !glGetColorTableParameterEXT( 0, GL_COLOR_TABLE_FORMAT_EXT, &pal ) )
-    {
-        sr_ndsUnloadTexture( tex );
-        ReleaseTexels( texels );
+    // (there is space for about 100 of them)
+    if ( !found )
+        found = CreateRecolored( image, palette, repeatS, repeatT );
+    if ( !found && DeleteUnused() )
+        found = CreateRecolored( image, palette, repeatS, repeatT );
+    if ( !found )
         return false;
-    }
 
-    tex.shared   = texels;
-    tex.texParam = texels->tex.texParam;
-    tex.palParam = pal;
-    tex.width    = image.width;
-    tex.height   = image.height;
+    ++found->users;
+    tex = found->tex;
+    tex.shared = found;
     return true;
 }
 
@@ -316,10 +381,10 @@ bool sr_ndsLoadTexture( char const * ntxPath, bool repeatS, bool repeatT, rNDSTe
 
 void sr_ndsUnloadTexture( rNDSTexture & tex )
 {
-    if ( tex.name )
-        glDeleteTextures( 1, &tex.name );
     if ( tex.shared )
-        ReleaseTexels( tex.shared );
+        --tex.shared->users; // the VRAM is kept, see rNDSRecolored
+    else if ( tex.name )
+        glDeleteTextures( 1, &tex.name );
     tex = rNDSTexture();
 }
 
