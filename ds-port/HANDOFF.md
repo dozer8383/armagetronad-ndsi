@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "cheaper cycle steps" commit
+are out of date; this file is current as of cf1c706, "cheaper cycle steps"
 (2026-12-22).
 
 ## 1. The project
@@ -17,7 +17,14 @@ are out of date; this file is current as of the "cheaper cycle steps" commit
   and **joining and playing on real internet servers**. The user has played
   online with it.
 - **Main open problem: performance, online play first** (the user's priority
-  since 2026-12-21). The user wants **60 fps**; 30 fps is the floor. Drops when many cycles converge make competitive play hard.
+  since 2026-12-21). Target: a stable 30 fps (33 ms per frame), also when many
+  cycles converge; 60 would be nice. Last measured on the console: 19.6 fps on
+  average (51 ms), 14 in the busiest quarter. Section 7 starts with the state
+  and the next tasks.
+- **Waiting for the user:**
+  - A console test of 55ba013 (crash fix) and cf1c706 (faster simulation). The
+    card has 55ba013; cf1c706 is not on it yet (it wasn't plugged in).
+  - An answer to the question in section 7, task 1.
 
 ## 2. Working with this user (standing preferences)
 
@@ -25,8 +32,9 @@ are out of date; this file is current as of the "cheaper cycle steps" commit
   changed, what was measured or verified, what's left. Suggest the next task
   and wait for "go ahead".
 - Plain text in the terminal; no heavy markdown. No filler.
-- Report measured facts (fps, ms, polygon counts). Correct any earlier wrong
-  claim explicitly in the next report.
+- Report measured facts (fps, ms, polygon counts), and say whether they are from
+  the console or the emulator. Correct any earlier wrong claim explicitly in the
+  next report.
 - Function before looks, but keep authenticity where it's cheap.
   - Visual cuts are OK if listed (ROADMAP "Cut or changed").
   - Visual tweaks the user asks for become config settings with a DS default.
@@ -44,7 +52,8 @@ are out of date; this file is current as of the "cheaper cycle steps" commit
   console dumps.
 - **Copy the ROM to the user's SD card after every change** (standing permission,
   mounting it included): `ds-port/tools/tocard.sh`. It also fetches new
-  profile.txt lines. The card isn't always plugged in; say so if it isn't.
+  profile.txt lines, so the user doesn't have to delete that file. The card isn't
+  always plugged in; say so if it isn't.
 - Commit identity: `git -c user.name=jackm -c user.email=jackm@localhost commit`.
   Delete screenshots and logs from `ds-port/game/` before committing.
 - Keep the PC build compiling after every change:
@@ -68,11 +77,17 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   - Textures are converted to .ntx by `ntxconv.py`.
   - Wheels are regenerated with 6 segments by `lowpoly_wheels.py`.
   - Delete `nitrofs/` to restage after changing models, textures or config.
-- Cross-built deps (libxml2, protobuf 3.21.12 without abseil):
-  `ds-port/tools/build_deps.sh`. Generated protobuf sources come from
+- Cross-built deps (libxml2, protobuf 3.21.12 without abseil, dswifi 2.0.2 with
+  our patch): `ds-port/tools/build_deps.sh`. Drop the patched dswifi once a
+  BlocksDS release has the fixes. Generated protobuf sources come from
   `ds-port/tools/genproto.sh`.
-- The Makefile builds the game `-Os` Thumb. Simulation hot files are built
-  `-O2 -marm` (`HOT_SOURCES`, about +170 KB; the gain was within noise).
+- The Makefile builds the game `-Os` Thumb, the files in `HOT_SOURCES` `-O2 -marm
+  -fno-threadsafe-statics`. Other flags for them gained nothing (section 7).
+- Functions listed in `ds-port/game/itcm.txt` go into ITCM, the CPU's fast memory
+  (31448 of 32768 bytes used). **After renaming a hot function or changing its
+  parameters, update the list**: it goes by mangled name, and a function that
+  isn't found runs from main RAM without a warning. Choosing again: "ITCM step 2"
+  in section 7.
 - Host build: `build-host/` (autotools; already configured).
 - Python edit helper: `ds-probe/dsport.py` `edit(path, [(old, new), ...])`.
   It does exact-once replacement; paths are relative to `src/` or absolute.
@@ -167,33 +182,52 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 
 ### Benchmarks
 
-- **Online: `onlinebench.sh ROM NAME [SECONDS]`** (the one that matters). Runs
-  a dedicated server on the PC with 11 AIs and joins it in melonDS over the
-  real protocol. `LAG=150` adds ping, `EXTRA='SP_WALLS_LENGTH -1'` server
-  settings (with one human the server uses the `SP_*` ones), `CLIENT='SPARKS
-  0'` settings on the DS: the user plays with sparks off, so benchmark that.
-  Needs the server binary from one `replaytest.sh base` run.
-- Local: `melonrun.py --cfg "NDS_PROFILE_LOG 1;SP_NUM_AIS 10;SP_AUTO_AIS 0;
-  SP_MIN_PLAYERS 11" boot setup nav-local sleep:80`.
-- `NDS_PROFILE_LOG 1` appends all profiler buckets to profile.txt in the user
-  directory each second (also works on a console); `profstat.py FILE...`
-  summarises it: average, busiest quarter, freezes, free heap.
-- Rounds differ from run to run: do two runs per build, compare busiest
-  quarters and time per Move call. Runs can go in parallel with separate
-  `MELON_CFG`, `MELON_SD` (and NAND copy) and `PORT`: `ds-probe/benchlib.py`
-  does that (`envs`, `par`, `onl`, `loca`), and builds throwaway ROMs with
-  timing probes (`with_probes`).
 - **For anything about speed use the cache simulating melonDS**,
-  `~/tools/melonDS-cache` (`ds-probe/melonds-cache.patch` has the build
-  commands): `CACHE` in benchlib.py in front of a run. Stock melonDS has no
-  caches and is several times too fast (section 7).
-  - `MELON_PROFILE=file` writes an exact CPU profile; `ds-port/tools/cacheprof.py
-    ELF file` lists functions with the time lost to code and data misses.
-  - `compare({title: profile.txt})` in benchlib.py puts times per call side by
-    side, also from a console's log.
-- Online: the browser reorders as pings arrive, so a fixed number of Down
-  presses lands on random servers. Sumobar needs a map download, which
-  fails (see section 7).
+  `~/tools/melonDS-cache` (`ds-probe/melonds-cache.patch` has the build commands).
+  Stock melonDS has no caches and is several times too fast.
+- `ds-probe/benchlib.py` builds ROMs and runs up to four benchmarks in parallel.
+  ROMs, logs and pictures go to `~/.hermes/cache/scratch`, **which is emptied after
+  24 idle hours**; keep nothing there that is needed later. Tested as it is here:
+
+  ```
+  import sys; sys.path.insert(0, '/home/jackm/Projects/armagetronad/ds-probe')
+  from benchlib import *
+  print(dsbuild('new.nds')); envs(2)
+  par([onl('new.nds', 'dm1', 60, CACHE + f'MELON_PROFILE={S}p_dm1 ' + DM),
+       onl('new.nds', 'h1', 60, CACHE + HEAVY)])
+  print(stat('dm1', 'h1'))
+  ```
+
+  - The number is the seconds after joining. Use 150 or more for comparisons, 260
+    or more with DM. The run takes about 50 s longer.
+  - `DM`: deathmatch with respawns, what the user plays, and the only one that
+    shows memory filling up. `HEAVY` ("server 1"): many cycles. `HEAVY2`
+    ("server 2"): few cycles, many walls. `NS`: normal rounds. All with sparks
+    off, like the user.
+  - `CACHE` selects the cache simulating melonDS, `MELON_PROFILE=file` adds an
+    exact CPU profile (one file per 5 emulated seconds).
+  - `with_probes` builds throwaway ROMs with timing probes, `loca` runs a local
+    game, `compare` puts times per call side by side, also from a console's log.
+- `ds-port/tools/cacheprof.py ELF PROFILE` reads the CPU profile: functions with the
+  time lost to code and data misses; `--tree` with everything they call and their
+  call counts; `--lines NAME` time per source line. The ELF must be from the same
+  build. Virtual calls are missing in the last two, and recursive functions come
+  out too high.
+- Under it all is `onlinebench.sh ROM NAME [SECONDS]`: a dedicated server on the PC
+  with 11 AIs, joined over the real protocol. `LAG=150` adds ping, `TURNS=25` lets
+  the player turn, `EXTRA='...'` are server settings (with one human the server
+  uses the `SP_*` ones), `CLIENT='...'` settings on the DS. It needs the server
+  binary from one `replaytest.sh base` run, and DM needs `onlinebench.sh build-dm`.
+- `NDS_PROFILE_LOG 1` appends all profiler buckets to profile.txt in the user
+  directory each second (also on a console), as `name microseconds:calls`.
+  `profstat.py FILE...` summarises it: average, busiest quarter, freezes.
+- **Rounds differ a lot**: two runs of the same build had 41 and 22 fps. Do two or
+  more runs per build and compare time per unit of work, not fps. For the
+  simulation: (cycles + sensor + move + findface + passedge) / calls of cycles.
+  Time per Move call misleads when cheap moves are removed.
+- In the online server browser entries reorder as pings arrive, so a fixed number of
+  Down presses lands on random servers. Sumobar needs a map download, which
+  fails (section 8).
 
 ## 5. Status row and profiler (bottom screen, above the log)
 
@@ -244,9 +278,78 @@ No threads:
 - `tBackgroundProcess.h` runs "background" work inline on the DS.
 - `tBackgroundSyncEvent` Enter/Leave are no-ops on the DS (`tRecorder.cpp`).
 
-## 7. Performance: where it stands (melonDS, 10 AIs, DEBUG build)
+## 7. Performance
 
-Done so far (commits in order):
+### State
+
+On the user's DSi (deathmatch servers, DEBUG builds, ms per frame). Different rounds
+and servers, so only roughly comparable. The logs are in `build/dsi-logs/` (not in
+git). The two last builds are without the seconds with the triangle loop (see "Out
+of memory"), 85 of 366 for c936353; with them it was slower:
+
+| build | fps | frame | net | sim | draw (trails) | other |
+|---|---|---|---|---|---|---|
+| 11b7bde trails | 5 | 200–250 | 36–50 | 90–125 | 50–70 | HUD 23–28 |
+| 5d5c604 ITCM, step 2 | 16.5 | 61.5 | 5.7 | 27.5 | 18.3 (8.5) | 9.2 |
+| 9f16a23 text, 218 s | 13.8 | 72 | 7.0 | 40.4 | 20.6 (11.4) | 4.5 |
+| 9f16a23 text, 51 s | 17.3 | 58 | 7.2 | 25.9 | 20.5 (12.3) | 4.2 |
+| c936353 wall boxes, 281 s | 19.6 | 51.0 | 5.8 | 26.7 | 13.7 (4.6) | 4.7 |
+| c936353, busiest quarter | 14.2 | 70.2 | 8.8 | 38.2 | 18.8 (5.4) | 4.4 |
+
+55ba013 (crash fix) and cf1c706 (cheaper cycle steps) are **not measured on the console
+yet**.
+
+cf1c706 in the cache simulation (ms per frame; 2, 3 and 2 runs):
+
+| | fps | net | sim | draw | other | cycles |
+|---|---|---|---|---|---|---|
+| deathmatch | 31.9 | 3.8 | 11.5 | 11.8 (models 3.5, trails 3.0, names 0.7) | 4.1 (HUD 2.4) | 6.3 |
+| busiest quarter | 24.1 | 6.1 | 14.6 | 15.8 | 5.0 | 6.5 |
+| server 1 | 28.6 | 4.6 | 13.6 | 12.4 (models 4.9, trails 3.6, names 1.0) | 4.2 (HUD 2.2) | 7.2 |
+| busiest quarter | 16.4 | 10.7 | 25.7 | 19.1 | 5.2 | 10.0 |
+| server 2 | 35.0 | 2.3 | 13.6 | 9.3 (trails 3.5, models 3.0, names 0.4) | 3.3 (HUD 1.6) | 4.9 |
+| busiest quarter | 26.4 | 3.3 | 19.7 | 11.0 | 3.9 | 4.8 |
+
+- The two deathmatch runs had 41 and 22 fps, so the averages there say little.
+- How far to trust it: it predicted 63–65 ms for 5d5c604, the console had 61.5. Time
+  per call in deathmatch, console (c936353) against simulation (55ba013): cycle 970
+  and 726 µs, Move 179 and 136, network 2908 and 2512, drawing a frame 13.7 and
+  13.3 ms. Part of the difference is that c936353 still had the growing grid.
+- Soft float is about 21% of the CPU time.
+
+What the simulation does per cycle and step: two rays to the sides for the wall
+acceleration (`gCycleMovement::CalculateAcceleration`), one ahead for rubber
+(`GetMaxSpaceAhead`), two short ones for the lean animation of near cycles, and the
+move itself. Each ray (`eSensor::detect`) walks the grid in `eGameObject::Move`.
+Server 1, busiest quarter: Move 9.4 ms per frame, the cycles' own code 7.5, new walls
+into the grid 4.1, PassEdge 2.2.
+
+### Next tasks, in order
+
+0. **Get a console log of cf1c706** and compare. Also ask for a long deathmatch round
+   (crash fix) and whether X, Y or touches get lost: their polling changed in
+   cf1c706 and wasn't tested on its own.
+1. **Simulate far away cycles every second frame. Waiting for the user's answer.** The
+   offer: the own cycle and near ones stay exact; far ones are moved along in
+   between and can be slightly off for a frame. Guess, not measured: 5 ms per
+   frame in busy moments. Objects are stepped in `eGameObject::TimestepThisWrapper`;
+   its `minTimestep` does this on dedicated servers only (`#ifdef DEDICATED`).
+   It changes results, so replaytest.sh can't check it.
+2. **Network** (the alternative if the user says no; changes nothing visible). 4–11 ms
+   per frame, never optimized. First thing to try: `DiscardUnknownFields` in
+   `nProtoBufMessageBase::OnRead` (nProtoBuf.cpp) walks through every received
+   message by reflection: ~80% of the time of OnRead, 1–2% of all CPU time.
+3. **Cycle models**: 3–5 ms per frame, up to 8 in busy moments. `sr_ndsCallList`,
+   which sends all display lists, is about 8% of all CPU time. Ideas, not looked
+   into: DMA, simpler models far away.
+4. Round changes still stop the game for 0.3–0.8 s (cache simulation). In stock
+   melonDS it was ~125 ms: network sync (`NetSyncIdle`, `sn_Sync`) 35–90,
+   `sg_ParseMap` 26 (parses the same map again each round), cycles 14, grid 7.
+5. AI vision, offline games only: `gAISensor` (gAIBase.cpp), ~50 rays per frame with 10
+   AIs. Fewer or shorter rays far from the player.
+6. Release build with the non-debug libnds, then measure again.
+
+### Done, in order
 
 | Commit | Change | Effect |
 |---|---|---|
@@ -261,24 +364,14 @@ Done so far (commits in order):
 | sparks, fast renderer | sparks in fixed point and skipped behind the camera; renderer, font and sparks built -O2 ARM (below) | online 27.6 → 28.9 fps, busiest quarter 19 → 21, slowest second 13–14 → 17 |
 | trails | wall pieces that change every frame calculated once, in fixed point, and skipped behind the camera (below) | trails 8.6 → 2.6 ms; online 30 → 34 fps, busiest quarter 23 → 26; local 29 → 33, 19 → 24 (sparks off) |
 | polygon limit | trails recorded in fixed point and split less, minimap lines (never visible) not sent (below) | heavy servers: trails + HUD 26–73 → 11–13 ms, busiest quarter 8–17 → 13–25 fps, overflowing frames 6–11% → ~0 |
-| ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs. Console: see below |
+| ITCM, step 2 | the 69 functions that waited most for their code run in ITCM (below) | cache simulation, heavy server: 98 → 64 ms per frame, 10.4 → 15.9 fps, busiest quarter 5.7 → 7.9; Move 278 → 181 µs |
 | online start | cockpit file parsed at startup, loading pauses don't count as ping (below) | no ~1.1 s freeze in the first frame of the first round; other players' lag-o-meters normal from the start |
 | online freezes | patched dswifi, limit for the camera's search along walls (below) | none in 30 min of emulated online play |
-| text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms. Console: see below |
-| trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3. Console: see below |
-| wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps. Console: see below |
-| out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash after 3–4 minutes of a deathmatch round, reported by the user and reproduced: gone. Emulated deathmatch, 6.4 minutes: least free memory 0.7 → 7+ MB, 4–6 fps at the end of a round → 17+ |
-| cheaper cycle steps | trail renderers no longer move through the grid, no heap memory and no repeated face checks in `Move`, float comparisons as integers, buttons polled with one register read, ITCM chosen again (below) | cache simulation, simulation time per cycle and frame: deathmatch 2.01 → 1.54 ms (busiest quarter 2.33 → 1.83, 2 runs each), server 1 1.98 → 1.56 (2.22 → 2.01, 4 and 3 runs), server 2 2.54 → 2.48 (4.00 → 3.71, 3 and 2 runs: within the noise). Not measured on the console yet |
-
-**Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
-16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
-second 7.7); before, 4.8 fps. The user calls it playable. The cache simulation
-had predicted 63–65 ms on the heavy benchmark, Move 181 µs (console 191), so its
-numbers can be trusted now. ms per frame on the console:
-
-| net | sim | draw | other (with HUD 6.5) |
-|---|---|---|---|
-| 5.7 | 27.5 (Move 11.6, cycles 7, walls 2.9, FindCurrentFace 2.5) | 18.3 (trails 8.5, models 3.9, names 2.0) | 9.2 |
+| text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms |
+| trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3 |
+| wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps |
+| out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash in long deathmatch rounds, reported by the user. Emulated deathmatch, before: one of two runs crashed after 3.2 minutes, the other had 1.3 MB left after 5.8; ~5 fps at the end. After: three runs of 6.3–6.5 minutes, never below 7 MB, 14–21 fps at the end. Not tried on the console yet |
+| cheaper cycle steps | trail renderers no longer move through the grid, no heap memory and no repeated face checks in `Move`, float comparisons as integers, buttons polled with one register read, ITCM chosen again (below) | cache simulation, simulation time per cycle and frame: deathmatch 2.01 → 1.54 ms (busiest quarter 2.33 → 1.83, 2 runs each), server 1 1.98 → 1.56 (2.22 → 2.01, 4 and 3 runs), server 2 2.54 → 2.48 (4.00 → 3.71, 3 and 2 runs: within the noise) |
 
 The start of an online game in detail:
 - The first frame of the first round parsed the 23 KB cockpit file twice (names
@@ -338,9 +431,9 @@ Cache simulation against the user's DSi (time per call, before ITCM step 2):
 | Move | 517 | 266–283 | 113 |
 | network, per call | 20000 | 5500–7500 | 800 |
 
-- Fits where the work per call is the same. Move and network are still about 2
-  and 3 times faster than on the console: more players and walls there, or the
-  model is still too kind. A console log of the current build would tell.
+- Fits where the work per call is the same. Move and network were 2 and 3 times
+  faster than on the console here; with the later builds and the deathmatch
+  benchmark they are within about 30% (see "State").
 - Heavy server before step 2: 40% of the CPU time was waiting for code, 25%
   for data. With no waiting at all it would have been about 29 ms per frame.
 - **Moving everything into fast memory is not possible and not needed**: 4100
@@ -351,19 +444,12 @@ Cache simulation against the user's DSi (time per call, before ITCM step 2):
 ITCM step 2 in detail:
 - `ds-port/game/itcm.txt` lists the functions, `ds-port/tools/itcm.py` chooses
   them from profiles (`pick`) and moves them at link time (`apply`, from the
-  Makefile). No source changes. 31.4 of 32 KB used: if the linker says itcm
-  overflowed after a change, take functions out of the list.
-- To choose again: empty the list, build, profile, `pick`, build.
-
-Measured on the user's DSi (2026-12-22, build 11b7bde, a deathmatch server):
-- 5 fps, 200–250 ms per frame: sim ~90–125, draw 50–70, net 36–50, HUD 23–28.
-- **The console runs the same code about 5 times slower than melonDS**: one
-  Move call 500 µs instead of 95 (cache misses, which melonDS doesn't have;
-  the ARM9 does run at 134 MHz, libnds sets it). melonDS numbers only compare
-  builds, and hot code in ITCM/DTCM should pay off far more than it shows.
-- Up to 3168 polygons sent per frame (hardware: 2048 and 6144 vertices after
-  clipping; what comes last, the HUD, is dropped).
-- The log is in `build/dsi-logs/` (not in git).
+  Makefile). No source changes. If the linker says itcm overflowed after a
+  change, take functions out of the list.
+- To choose again: empty itcm.txt, build, run all benchmarks with
+  `MELON_PROFILE`, then in ds-port/game, with that build still in `build/`:
+  `python3 ../tools/itcm.py pick 23 build/armagetronad-dsi.elf PROFILE... >
+  $TMPDIR/new.txt`, copy it to itcm.txt, build. Last time: 73 functions, 23484 bytes.
 
 Polygon limit in detail:
 - Everything on the DS now goes through `ndsWallQueue`, also when display
@@ -375,13 +461,16 @@ Polygon limit in detail:
   one dot in the map's corner. Now skipped; the map shows cycles only, as
   before. See section 8.
 - Benchmark for this: `HEAVY` and `HEAVY2` in `ds-probe/benchlib.py`.
+- Console log of c936353: no overflowing frame, at most 1405 of 2048 polygons and
+  4736 of 6144 vertices.
 
 The lag-o-meter (big diamonds around players), reported by the user on the DSi:
 - It shows how old the information about a player is times the speed. Same
   server, same time: PC 11 ms, PC slowed to 5 fps 118 ms, DS slowed to 5 fps
-  99 ms. So it follows the frame rate. Not confirmed on the console yet:
-  profile.txt now has `lag`, `ping` and `rxlost` (Wi-Fi packets dropped because
-  the game fetched them too late).
+  99 ms. So it follows the frame rate. The console log of c936353
+  agrees: 41 ms per frame, lag 110 ms; 50, 135; 63, 153; 131, 223 (medians of
+  each quarter of the log, ping 102–124 in all of them). No packets were lost to
+  a full queue (`rxlost`).
 - In melonDS the lag also swings by up to 0.4 s because the emulated clock runs
   up to 5% slow at times and the game's drift correction chases it. Don't tune
   the time sync with that.
@@ -452,49 +541,6 @@ Grid walk in detail (results bit for bit the same, replaytest.sh):
 - No temporary points/edges allocated per Move; early outs in
   `tRectangle::Clip`, `eFace::IsInside` and `Insideness`.
 
-Current numbers (melonDS, DEBUG build, ms per frame):
-
-| | fps | net | sim | draw | other |
-|---|---|---|---|---|---|
-| online, 11 AIs, average | 34 | 1.1 | 10 | 10 | 7 |
-| online, busiest quarter | 26 | 1.5 | 15 | 13 | 8 |
-| local, 10 AIs, average | 33 | 0 | 14 | 10 | 5 |
-| local, busiest quarter | 24 | 0 | 25 | 11 | 5 |
-
-(Sparks off, as the user plays. One online run with sparks: 34 and 25.5 fps.)
-
-Where the drawing time goes (online, busiest quarter, ms per frame; minimap,
-score label, meters and part of the console are in "other" above):
-
-| Part | ms | |
-|---|---|---|
-| console text and hint line | 5.4 | hint line (center message) 2.1; refilling the console's list when a line comes or goes 2.3 |
-| cycle models | 4.4 | from display lists |
-| minimap | 3.3 | walls 2.1 |
-| trails | 2.6 | sending ~14 polygons per cycle 1.0, setup in `RenderList` 0.8, display lists 0.5 |
-| sparks, explosions | 2.7 | 0.4 with sparks off |
-| score label (Me/Top) | 2.1 | laid out again every frame |
-| names | 0.9 | 1.6 on average |
-| meters on the bottom screen | 0.8 | |
-
-- The round start still takes ~125 ms online in one frame: network sync
-  (`NetSyncIdle`, `sn_Sync`) 35–90, `sg_ParseMap` 26 (parses the same map
-  again each round), cycles 14, grid 7.
-- The ~1 fps the user saw with 10 players on a real server is **not
-  reproduced**: 150 ms ping and endless walls stay at 12–14 fps in the slowest
-  second. A profile.txt from such a server would show what it is.
-- Free heap online settles at ~8.4 MB (4 minutes watched), no leak.
-
-**Console log of c936353 and 9f16a23 (2026-12-22, deathmatch; build/dsi-logs/
-dsi-2026-12-22-c.txt)**, ms per frame, seconds with the triangle loop (below) left
-out; different rounds, so only roughly comparable:
-
-| build | fps | net | sim | draw (trails) | other | Move |
-|---|---|---|---|---|---|---|
-| 9f16a23 text, 218 s | 13.8 | 7.0 | 40.4 | 20.6 (11.4) | 4.5 | 249 µs |
-| 9f16a23 text, 51 s | 17.3 | 7.2 | 25.9 | 20.5 (12.3) | 4.2 | 199 µs |
-| c936353 wall boxes, 281 s | 19.6 | 5.8 | 26.7 | 13.7 (4.6) | 4.7 | 179 µs |
-
 Cheaper cycle steps in detail (results bit for bit the same: replaytest.sh, 10.7 M
 records; the first and the last item are DS only and not covered by it):
 - `gCycleWallRenderer` followed its cycle with a full `Move`, 16% of all moves.
@@ -509,12 +555,6 @@ records; the first and the last item are DS only and not covered by it):
 - `SDL_PumpEvents` ran ~49 times per frame. It returns after comparing the button
   register now; X, Y and the touch screen are read every 8 ms (the ARM7 sends them
   once per screen refresh).
-- Renaming or changing the parameters of a hot function drops it from itcm.txt
-  without a warning. `IsInside` was in main RAM for a while that way.
-- Compare builds by simulation time per cycle and frame, not by fps: two runs of one
-  build had 41 and 22 fps.
-- What is left per cycle and step: two rays to the sides for the wall acceleration,
-  one ahead for rubber, two short ones for the lean animation of near cycles.
 
 Out of memory in detail:
 - A cycle stays in memory until all pieces of its walls are gone from the grid.
@@ -523,6 +563,8 @@ Out of memory in detail:
   faster, and every one splits edges of the old ones. End of the emulated game: 102
   cycles, 1300 walls, 53000 grid edges. On the DS it now visits all edges once in 3
   seconds; the grid stays at 500–2000 edges (0.3 ms per frame, 1–2 in busy ones).
+- The user's console did the same: 11.4 MB free at the start, 688 KB in the last line
+  of the log before the crash (emulator: 693 KB).
 - `requestCleanup` made it check all faces for negative area in every frame, for as
   long as any face still got better. In the user's log this ran for 5–25 seconds at a
   time, 5–176 ms per frame, growing with the grid. Now 50 faces per frame. (That was
@@ -532,8 +574,8 @@ Out of memory in detail:
   and keeps unused ones until space is needed. Tested with a limit of 40 and new
   colors all the time: 532 freed over 24 rounds, no failure.
 - Still growing: dead cycles and their walls as network objects (without anything in
-  the grid) until the server deletes them, ~130 KB per minute of a round. Enough for
-  ~50 minutes.
+  the grid) until the server deletes them, ~130 KB per minute of a round. That would be
+  enough for ~50 minutes; extrapolated, the longest test was 6.5.
 - PC and server code unchanged (all `__NDS__`).
 - Test: `SERVER=dm onlinebench.sh`, `DM` in benchlib.py. The other benchmarks have
   short rounds without respawns and can't show any of this.
@@ -562,47 +604,7 @@ values):
   because the ray starts at or passes a corner of the grid (end of a wall). These
   are real ties; the slow search has to decide them (~75 µs each, 2–5 ms).
 
-What the simulation time is (measured):
-- `eSensor::detect` ray casts. Each walks the grid through
-  `eGameObject::Move`. The cost grows with the number of walls around:
-  before the grid walk change 0.1 ms in an empty arena, up to 0.5 ms busy.
-- 70–130 casts per frame with 10 AIs (more when frames get longer):
-  - AI vision: `gAISensor` in `src/tron/gAIBase.cpp`, ~50 per frame. Local
-    games only; online the server runs the AIs.
-  - Wall acceleration: 2 per cycle per step
-    (`gCycleMovement::CalculateAcceleration`).
-  - Rubber lookahead: 1 per cycle per step
-    (`gCycleMovement::GetMaxSpaceAhead`).
-  - Camera bounds: `eCamera::Bound`.
-- AI thinking itself is 0–3 ms.
-
-Recommended next tasks, in order:
-0. **From 16 to 30 fps on the console**: 61 → 33 ms per frame, so half the work
-   has to go; ITCM is full and compiler flags don't help.
-   - text: done, ~11 ms in the simulation; check with a console log
-   - ray casts: walls outside of the grid done; Move 155 → 119–129 µs per call
-     on server 1
-   - trails: done, ~3 ms on average in the simulation
-   - busiest quarter of server 1 now: sim 28 ms, net 12, draw 19
-   - next: network (never looked at in detail; the emulator was too fast there
-     before, so check with a console log), the code of `gCycle::Timestep` itself
-     (0.76 ms per cycle without Move), cycle models
-   - idea, changes behavior a bit: simulate cycles far away or behind the camera
-     every second frame (the server has such a thing, see `minTimestep`)
-   - float in the hot paths: soft-float is still ~17% of the time
-1. **Drawing**, one step at a time (split above; `profstat.py` prints the
-   parts for every run):
-   - done: sparks, fast build of the renderer, trails (twice), text
-2. **AI vision** offline: fewer or shorter rays for AIs far from the
-   player, or less frequent thinking.
-3. (trail polygons: done)
-4. Release build: non-debug libnds, then measure again. The user tests
-   DEBUG builds.
-5. Then fixed point if still short.
-
 ## 8. Other open items
-
-- Round changes still stop the game for 0.3–0.8 s (cache simulation).
 
 - **Minimap without trails and arena border** (never worked on the DS). Idea:
   draw it by software into a 64x64 texture, new walls only, one polygon; or on
@@ -610,11 +612,10 @@ Recommended next tasks, in order:
 - `floor-1.aatex.ntx` (resource/included/wrtlprnft) is missing in the staged
   data; the log says so in every game. Older than the texture changes.
 - B is also Escape: during the countdown, when there is nothing to brake, a
-  tap on it opens the in-game menu.
+  tap on it opens the in-game menu. The user: ignore it.
 - A short press during the loading freeze between rounds can get lost (seen
   once online with Start; cause not checked, buttons are only read when the
   game polls events).
-
 - Map download fails on the DS. Servers with custom maps (Sumobar) need
   resource.armagetronad.net (HTTP); the log shows "Can't download". The
   game's downloader has no DS path. `tResourceManager` (used from
@@ -649,8 +650,14 @@ Recommended next tasks, in order:
   it in main or later.
 - `grep -c` exits 1 on zero matches, which makes a clean build look failed;
   read make's own exit code.
-- execute_code kernels restart and lose Python helpers; re-import
-  `ds-probe/dsport.py`.
+- execute_code kernels restart and lose Python helpers (re-import
+  `ds-probe/benchlib.py`), and end at 300 s. Longer runs: terminal, up to 600 s.
+- Work done a fixed amount per frame assumes a PC's frame rate. At 15 fps
+  `eGrid::SimplifyAll` fell behind until the memory was full. A falling `heap`
+  column in profile.txt is a bug to look into at once.
+- Whoever moves the end of a wall must call `eWall::CalcLen()` (wall boxes).
+- PC build fails with a protobuf version error: delete the generated
+  `build-host/src/protobuf/*.pb.h`, `*.pb.cc` and `*.o`, build again.
 - Background shell processes: use the terminal tool's background mode.
 - Untracked files under `ds-probe/` (probe.py, results, ...) are the old
   feasibility probe. Not part of the game build; leave them alone.
@@ -658,7 +665,7 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  cheaper cycle steps: fewer grid moves, no allocations, integer comparisons
+cf1c706 cheaper cycle steps: fewer grid moves, no allocations, integer comparisons
 55ba013 out of memory in long rounds: clean up by time, shared palettes
 c936353 wall boxes: rays skip far away walls outside of the grid, fewer face checks
 eed8773 trail store: finished walls converted once, invisible ones skipped
@@ -687,4 +694,4 @@ ccabd91 bottom screen as a software-drawn bitmap; log in the game's small font
 452a599 software projection matrix stack
 ```
 
-Next step: section 7, task 0.
+Next step: "Next tasks" in section 7.
