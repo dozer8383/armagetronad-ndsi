@@ -1,78 +1,75 @@
 # Functions in ITCM, made by ds-port/tools/itcm.py pick. Name, then size and
 # share of the CPU time that waiting for their code cost in main RAM.
-_ZN11eGameObject4MoveERK6tCoordffb  # 9036 6.97% eGameObject::Move(tCoord const&, float, float, bool)
-_ZNK5eFace8IsInsideERK6tCoord  # 480 0.82% eFace::IsInside(tCoord const&) const
-_ZN9eHalfEdge9IntersectERK6tCoordS2_PKS_RS0_RfS6_  # 744 0.74% eHalfEdge::Intersect(tCoord const&, tCoord const&, eHalfEdge const*, tCoord&, float&, floa
-_Z19NDS_GetMicrosecondsv  # 28 0.57% NDS_GetMicroseconds()
-_ZN11eGameObject12TimestepThisEfPS_  # 816 0.42% eGameObject::TimestepThis(float, eGameObject*)
-_ZN7eSensorC2EP11eGameObjectRK6tCoordS4_  # 560 0.40% eSensor::eSensor(eGameObject*, tCoord const&, tCoord const&)
-_ZN7eSensor6detectEf  # 360 0.40% eSensor::detect(float)
-_ZN7eSensor8PassEdgeEPK5eWallffi  # 420 0.38% eSensor::PassEdge(eWall const*, float, float, int)
-_ZNK6gCycle15EdgeIsDangerousEPK5eWallff  # 388 0.36% gCycle::EdgeIsDangerous(eWall const*, float, float) const
-_Z14SDL_PumpEventsv  # 328 0.34% SDL_PumpEvents()
-_ZN11eGameObjectC2EP5eGridRK6tCoordS4_P5eFaceb  # 348 0.31% eGameObject::eGameObject(eGrid*, tCoord const&, tCoord const&, eFace*, bool)
+_ZN11eGameObject4MoveERK6tCoordffb  # 8952 6.71% eGameObject::Move(tCoord const&, float, float, bool)
+_ZN9eHalfEdge9IntersectERK6tCoordS2_PKS_RS0_RfS6_  # 744 0.60% eHalfEdge::Intersect(tCoord const&, tCoord const&, eHalfEdge const*, tCoord&, float&, floa
+_ZNK5eFace8IsInsideERK6tCoordRb  # 508 0.58% eFace::IsInside(tCoord const&, bool&) const
+_Z12sr_ndsEnableib  # 1316 0.52% sr_ndsEnable(int, bool)
+_Z19NDS_GetMicrosecondsv  # 28 0.49% NDS_GetMicroseconds()
+_ZN7eSensor8PassEdgeEPK5eWallffi  # 420 0.44% eSensor::PassEdge(eWall const*, float, float, int)
+_ZN7eSensorC2EP11eGameObjectRK6tCoordS4_  # 556 0.42% eSensor::eSensor(eGameObject*, tCoord const&, tCoord const&)
+_ZN7eSensor6detectEf  # 360 0.41% eSensor::detect(float)
+_ZN11eGameObjectC2EP5eGridRK6tCoordS4_P5eFaceb  # 348 0.36% eGameObject::eGameObject(eGrid*, tCoord const&, tCoord const&, eFace*, bool)
+_ZN11eGameObject12TimestepThisEfPS_  # 816 0.32% eGameObject::TimestepThis(float, eGameObject*)
 _ZN11eGameObject18RemoveFromListsAllEv  # 316 0.30% eGameObject::RemoveFromListsAll()
-_ZN7gSensor8PassEdgeEPK5eWallffi  # 284 0.25% gSensor::PassEdge(eWall const*, float, float, int)
-_ZN17tRecorderSyncBase21GetDebugLevelPlaybackEv  # 80 0.22% tRecorderSyncBase::GetDebugLevelPlayback()
-_ZN11eGameObjectD2Ev  # 240 0.22% eGameObject::~eGameObject()
-_ZNK14gNetPlayerWall25IsDangerousApartFromHolesEff  # 484 0.22% gNetPlayerWall::IsDangerousApartFromHoles(float, float) const
-_ZN13tRecorderSyncIfE7ArchiveEPKciRf  # 484 0.22% tRecorderSync<float>::Archive(char const*, int, float&)
-_ZNSt8_Rb_treeIfSt4pairIKf16eTempEdgePassingESt10_Select1stIS3_ESt4lessIfESaIS3_EE8_M_eraseEPSt13_Rb_tree_nodeIS3_E.isra.0  # 360 0.21% std::_Rb_tree<float, std::pair<float const, eTempEdgePassing>, std::_Select1st<std::pair<f
-_ZN11eGameObject19TimestepThisWrapperEP5eGridfPS_f  # 364 0.21% eGameObject::TimestepThisWrapper(eGrid*, float, eGameObject*, float)
-_ZNK5eFace10InsidenessERK6tCoord  # 264 0.20% eFace::Insideness(tCoord const&) const
-_ZL15se_OffsetBoundsf  # 76 0.19% se_OffsetBounds(float)
-_Z11sr_ndsColorffff  # 304 0.16% sr_ndsColor(float, float, float, float)
+_ZNK6gCycle15EdgeIsDangerousEPK5eWallff  # 388 0.30% gCycle::EdgeIsDangerous(eWall const*, float, float) const
+_ZNK14gNetPlayerWall25IsDangerousApartFromHolesEff  # 484 0.24% gNetPlayerWall::IsDangerousApartFromHoles(float, float) const
+_ZNK6eTimer4TimeEv  # 56 0.21% eTimer::Time() const
+_ZN7gSensor8PassEdgeEPK5eWallffi  # 284 0.21% gSensor::PassEdge(eWall const*, float, float, int)
+_ZN11eGameObjectD2Ev  # 240 0.20% eGameObject::~eGameObject()
+_ZN5eGrid5RangeEf  # 152 0.20% eGrid::Range(float)
+_ZN13tRecorderSyncIfE7ArchiveEPKciRf  # 484 0.20% tRecorderSync<float>::Archive(char const*, int, float&)
+_ZNK11gPlayerWall4TimeEf  # 304 0.19% gPlayerWall::Time(float) const
+_Z14SDL_PumpEventsv  # 376 0.18% SDL_PumpEvents()
+_ZNK14gNetPlayerWall5AlphaEf  # 236 0.18% gNetPlayerWall::Alpha(float) const
+_ZL15se_OffsetBoundsf  # 76 0.17% se_OffsetBounds(float)
+_ZN12_GLOBAL__N_111ndsRenderer3EndEb  # 392 0.16% (anonymous namespace)::ndsRenderer::End(bool)
+_ZN17tRecorderSyncBase21GetDebugLevelPlaybackEv  # 80 0.15% tRecorderSyncBase::GetDebugLevelPlayback()
+_ZN8eWallRim4ClipERK6tCoordRS0_f  # 30 0.15% eWallRim::Clip(tCoord const&, tCoord&, float)
+_Z11sr_ndsColorffff  # 304 0.15% sr_ndsColor(float, float, float, float)
 _ZN16rISurfaceTexture8OnSelectEb  # 112 0.15% rISurfaceTexture::OnSelect(bool)
-_ZNK11gPlayerWall4TimeEf  # 304 0.15% gPlayerWall::Time(float) const
-_ZN5eGrid5RangeEf  # 152 0.15% eGrid::Range(float)
-_ZN16eStackGameObjectC2EP5eGridRK6tCoordS4_P5eFace  # 56 0.15% eStackGameObject::eStackGameObject(eGrid*, tCoord const&, tCoord const&, eFace*)
-_ZNK6eTimer4TimeEv  # 56 0.15% eTimer::Time() const
-_ZN12_GLOBAL__N_111ndsRenderer3EndEb  # 392 0.14% (anonymous namespace)::ndsRenderer::End(bool)
-_ZNK14gNetPlayerWall5AlphaEf  # 236 0.14% gNetPlayerWall::Alpha(float) const
-_ZN8eWallRim4ClipERK6tCoordRS0_f  # 30 0.14% eWallRim::Clip(tCoord const&, tCoord&, float)
-_Z17NDS_GetTimerTicksv  # 84 0.14% NDS_GetTimerTicks()
+_ZNK10tRectangle4ClipERK6tCoordRS0_  # 148 0.14% tRectangle::Clip(tCoord const&, tCoord&) const
+_ZN11eGameObject19TimestepThisWrapperEP5eGridfPS_f  # 364 0.14% eGameObject::TimestepThisWrapper(eGrid*, float, eGameObject*, float)
+_ZNK11gPlayerWall11IsDangerousEff  # 124 0.14% gPlayerWall::IsDangerous(float, float) const
 _ZNK11gPlayerWall7EndTimeEv  # 264 0.13% gPlayerWall::EndTime() const
-_ZN12rDisplayList6OnCallEv  # 84 0.13% rDisplayList::OnCall()
-_ZNK11gPlayerWall11IsDangerousEff  # 124 0.13% gPlayerWall::IsDangerous(float, float) const
+_Z15sg_RubberValuesPK12ePlayerNetIDfRfS2_  # 216 0.13% sg_RubberValues(ePlayerNetID const*, float, float&, float&)
+_Z12sr_ndsVertexffff  # 276 0.13% sr_ndsVertex(float, float, float, float)
+_Z17NDS_GetTimerTicksv  # 84 0.12% NDS_GetTimerTicks()
 _ZNK11gPlayerWall7BegTimeEv  # 264 0.12% gPlayerWall::BegTime() const
-_Z12sr_ndsVertexffff  # 276 0.11% sr_ndsVertex(float, float, float, float)
-_ZNK14gNetPlayerWall4TimeEf  # 156 0.10% gNetPlayerWall::Time(float) const
-_ZNK10tRectangle8ContainsERK6tCoord  # 60 0.10% tRectangle::Contains(tCoord const&) const
-_Z24su_FetchAndStoreSDLInputv  # 16 0.10% su_FetchAndStoreSDLInput()
-_Z14sg_ndsEndWallsv  # 284 0.10% sg_ndsEndWalls()
-_ZNK13nPingAverager7GetPingEv  # 268 0.10% nPingAverager::GetPing() const
-_ZNK5eWall5PointEf  # 212 0.10% eWall::Point(float) const
-_ZN12eSoundLockerC2Ev  # 76 0.10% eSoundLocker::eSoundLocker()
-_Z11se_GameTimev  # 24 0.09% se_GameTime()
-_Z15sg_RubberValuesPK12ePlayerNetIDfRfS2_  # 216 0.09% sg_RubberValues(ePlayerNetID const*, float, float&, float&)
-_ZNK10tRectangle4ClipERK6tCoordRS0_  # 148 0.09% tRectangle::Clip(tCoord const&, tCoord&) const
-_ZN18gCycleWallRenderer6RenderEPK7eCamera  # 192 0.09% gCycleWallRenderer::Render(eCamera const*)
-_ZNK14gCycleMovement5AliveEv  # 24 0.08% gCycleMovement::Alive() const
-_ZN14eNetGameObject8TimestepEf  # 168 0.08% eNetGameObject::Timestep(float)
+_Z24su_FetchAndStoreSDLInputv  # 16 0.12% su_FetchAndStoreSDLInput()
+_Z11se_GameTimev  # 24 0.12% se_GameTime()
+_Z19sr_ndsSelectTexturePK11rNDSTexture  # 32 0.11% sr_ndsSelectTexture(rNDSTexture const*)
+_ZNK10tRectangle8ContainsERK6tCoord  # 60 0.11% tRectangle::Contains(tCoord const&) const
+_ZN12eSoundLockerC2Ev  # 76 0.11% eSoundLocker::eSoundLocker()
+_ZN18gCycleWallRenderer6RenderEPK7eCamera  # 192 0.10% gCycleWallRenderer::Render(eCamera const*)
+_ZN12rDisplayList6OnCallEv  # 84 0.10% rDisplayList::OnCall()
+_ZNK5eWall5PointEf  # 212 0.09% eWall::Point(float) const
+_ZNK14gCycleMovement5AliveEv  # 24 0.09% gCycleMovement::Alive() const
+_ZN14eNetGameObject8TimestepEf  # 168 0.09% eNetGameObject::Timestep(float)
+_ZN14gCycleMovement6AddRefEv  # 164 0.09% gCycleMovement::AddRef()
 _ZNK15nVersionFeature9SupportedEv  # 50 0.08% nVersionFeature::Supported() const
-_ZN18gCycleWallRenderer8TimestepEf  # 192 0.08% gCycleWallRenderer::Timestep(float)
-_ZN5eWall7CalcLenEv  # 196 0.08% eWall::CalcLen()
-_ZN14gCycleMovement6AddRefEv  # 164 0.08% gCycleMovement::AddRef()
+_ZNK14gNetPlayerWall4TimeEf  # 156 0.08% gNetPlayerWall::Time(float) const
+_ZN16eStackGameObjectC2EP5eGridRK6tCoordS4_P5eFace  # 56 0.08% eStackGameObject::eStackGameObject(eGrid*, tCoord const&, tCoord const&, eFace*)
 _Z13tSysTimeFloatv  # 84 0.08% tSysTimeFloat()
-_ZNK5eWall3VecEv  # 148 0.07% eWall::Vec() const
-_ZNK14gNetPlayerWall10IndexAlphaEf  # 112 0.07% gNetPlayerWall::IndexAlpha(float) const
-_ZNK14gCycleMovement15EdgeIsDangerousEPK5eWallff  # 76 0.07% gCycleMovement::EdgeIsDangerous(eWall const*, float, float) const
-_Z16sr_ndsListUsablej  # 100 0.07% sr_ndsListUsable(unsigned int)
-_ZN9rRenderer7SetFlagENS_4flagEb  # 12 0.07% rRenderer::SetFlag(rRenderer::flag, bool)
-_ZN10nNetObject7ReleaseEv  # 68 0.06% nNetObject::Release()
+_ZNK5eWall3VecEv  # 148 0.08% eWall::Vec() const
+_ZN5eWall7CalcLenEv  # 196 0.08% eWall::CalcLen()
+_ZNK6gCycle15ThisWallsLengthEv  # 176 0.07% gCycle::ThisWallsLength() const
+_ZN10nNetObject7ReleaseEv  # 68 0.07% nNetObject::Release()
+_Z14sn_GetNetStatev  # 16 0.07% sn_GetNetState()
+_ZN4eLag7CurrentEv  # 36 0.06% eLag::Current()
+_ZNK14gCycleMovement15EdgeIsDangerousEPK5eWallff  # 76 0.06% gCycleMovement::EdgeIsDangerous(eWall const*, float, float) const
 _ZN10tRectangleC2ERK6tCoordS2_  # 14 0.05% tRectangle::tRectangle(tCoord const&, tCoord const&)
-_Z19sr_ndsSelectTexturePK11rNDSTexture  # 32 0.05% sr_ndsSelectTexture(rNDSTexture const*)
-_ZN4eLag7CurrentEv  # 36 0.05% eLag::Current()
-_ZN13gNDSWallStore8OutdatedEv  # 116 0.04% gNDSWallStore::Outdated()
-_ZN8eWallRim7IsBoundERK6tCoordf  # 22 0.04% eWallRim::IsBound(tCoord const&, float)
-_Z13GetDescriptorRKN6google8protobuf7MessageE  # 46 0.04% GetDescriptor(google::protobuf::Message const&)
-_ZN14gNetPlayerWall6UpdateEfRK6tCoord  # 88 0.04% gNetPlayerWall::Update(float, tCoord const&)
-_ZN11eGameObject10s_TimestepEP5eGridff  # 76 0.04% eGameObject::s_Timestep(eGrid*, float, float)
+_ZNK14gNetPlayerWall10IndexAlphaEf  # 112 0.05% gNetPlayerWall::IndexAlpha(float) const
+_ZN13gNDSWallStore8OutdatedEv  # 116 0.05% gNDSWallStore::Outdated()
+_Z23se_EstimatedRangeOfMultRK6tCoordS1_  # 120 0.04% se_EstimatedRangeOfMult(tCoord const&, tCoord const&)
 _ZNK14gCycleMovement5SpeedEv  # 64 0.04% gCycleMovement::Speed() const
-_ZN13tRecorderBase9IsRunningEv  # 28 0.03% tRecorderBase::IsRunning()
-_ZNK6gCycle9DirectionEv  # 28 0.03% gCycle::Direction() const
-_ZN6tArrayI20tJUST_CONTROLLED_PTRI10nNetObjectEEixEi  # 100 0.03% tArray<tJUST_CONTROLLED_PTR<nNetObject> >::operator[](int)
-_ZNK12nObserverPtrI12ePlayerNetIDE3getEv  # 36 0.03% nObserverPtr<ePlayerNetID>::get() const
-_Z23se_EstimatedRangeOfMultRK6tCoordS1_  # 120 0.03% se_EstimatedRangeOfMult(tCoord const&, tCoord const&)
-_Z14sr_DepthOffsetb  # 62 0.03% sr_DepthOffset(bool)
+_Z13GetDescriptorRKN6google8protobuf7MessageE  # 46 0.04% GetDescriptor(google::protobuf::Message const&)
+_ZN9rRenderer7SetFlagENS_4flagEb  # 12 0.04% rRenderer::SetFlag(rRenderer::flag, bool)
+_ZN13tRecorderBase9IsRunningEv  # 28 0.04% tRecorderBase::IsRunning()
+_ZNK6gCycle9DirectionEv  # 28 0.04% gCycle::Direction() const
+_ZNK10nNetObject11GetRefcountEv  # 40 0.04% nNetObject::GetRefcount() const
+_ZN12ndsProfScopeD2Ev  # 88 0.04% ndsProfScope::~ndsProfScope()
+_ZN8eWallRim7IsBoundERK6tCoordf  # 22 0.03% eWallRim::IsBound(tCoord const&, float)
 _Z19se_AverageFrameTimev  # 36 0.03% se_AverageFrameTime()
+_Z14sr_DepthOffsetb  # 62 0.03% sr_DepthOffset(bool)
+_ZN14gNetPlayerWall6UpdateEfRK6tCoord  # 88 0.03% gNetPlayerWall::Update(float, tCoord const&)
+_ZN6tArrayI20tJUST_CONTROLLED_PTRI10nNetObjectEEixEi  # 100 0.03% tArray<tJUST_CONTROLLED_PTR<nNetObject> >::operator[](int)

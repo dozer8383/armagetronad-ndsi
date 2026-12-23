@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define ArmageTron_WALLBOXES_H
 
 #include "eCoord.h"
+#include "tMath.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -131,12 +132,22 @@ private:
     //! rounds down; false if it is out of range or not a number
     static bool Convert( eCoord const & c, int & x, int & y )
     {
-        REAL const limit = 32000 / SCALE;
-        if ( !( fabsf( c.x ) < limit && fabsf( c.y ) < limit ) )
+        return Convert( c.x, x ) && Convert( c.y, y );
+    }
+    static bool Convert( REAL f, int & x )
+    {
+        // taken apart by hand, that's faster without a FPU
+        int32_t const bits = st_Bits( f ), magnitude = bits & 0x7fffffff;
+        if ( magnitude >= st_Bits( 32000 / SCALE ) )
             return false;
-        // (positive when it is cut off)
-        x = static_cast< int >( ( c.x + limit ) * SCALE ) - 32000;
-        y = static_cast< int >( ( c.y + limit ) * SCALE ) - 32000;
+        // the value is mantissa / 2^shift units (at least 2^9)
+        static_assert( SCALE == 1 << 5, "adapt the shift" );
+        int32_t const mantissa = ( magnitude & 0x7fffff ) | 0x800000;
+        int const shift = 150 - 5 - ( magnitude >> 23 );
+        if ( shift >= 24 )
+            x = ( bits < 0 && magnitude ) ? -1 : 0;
+        else
+            x = bits < 0 ? -( ( mantissa + ( 1 << shift ) - 1 ) >> shift ) : mantissa >> shift;
         return true;
     }
 

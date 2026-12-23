@@ -2266,7 +2266,12 @@ private:
             return true;
         }
 
+#ifdef __NDS__
+        // nothing uses the position, and following the cycle costs as much as a ray
+        lastTime = currentTime;
+#else
         Move( cycle_->Position(), lastTime, currentTime );
+#endif
 
         return !cycle_->Alive() && !cycle_->displayList_.Walls();
     }

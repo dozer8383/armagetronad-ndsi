@@ -30,6 +30,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eWall.h"
 #include "eDebugLine.h"
 #include "eGrid.h"
+#include "tMath.h"
 
 #ifdef DEBUG
 //#define DEBUGLINE
@@ -47,7 +48,9 @@ eSensor::eSensor(eGameObject *o,const eCoord &start,const eCoord &d)
 
         // find a better current face if our start postion is not really at the
         // current position of the owner
-        if ( ( grid && !currentFace ) || ( !currentFace->IsInside( pos ) && currentFace->IsInside( owned->pos ) ) )
+        // (nothing to compare if it is exactly there)
+        bool const same = st_Bits( pos.x ) == st_Bits( owned->pos.x ) && st_Bits( pos.y ) == st_Bits( owned->pos.y );
+        if ( ( grid && !currentFace ) || ( !same && !currentFace->IsInside( pos ) && currentFace->IsInside( owned->pos ) ) )
         {
             currentFace = o->grid->FindSurroundingFace( pos, currentFace );
         }

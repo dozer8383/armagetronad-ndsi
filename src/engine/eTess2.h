@@ -321,6 +321,8 @@ public:
 
     // ckeck if the given point lies inside this face (edges included)
     bool IsInside( const eCoord& coord ) const;
+    //! the same; if it is true, exactly tells whether Insideness( c ) is not negative
+    bool IsInside( const eCoord & c, bool & exactly ) const;
 
     // ckeck if the given point lies inside this face; return value positive if it is inside and negative if outside
     REAL Insideness( const eCoord& coord, const eCoord& direction, const eCoord& lastDirection ) const;

@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the "out of memory" commit
+are out of date; this file is current as of the "cheaper cycle steps" commit
 (2026-12-22).
 
 ## 1. The project
@@ -268,6 +268,7 @@ Done so far (commits in order):
 | trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3. Console: see below |
 | wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps. Console: see below |
 | out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash after 3–4 minutes of a deathmatch round, reported by the user and reproduced: gone. Emulated deathmatch, 6.4 minutes: least free memory 0.7 → 7+ MB, 4–6 fps at the end of a round → 17+ |
+| cheaper cycle steps | trail renderers no longer move through the grid, no heap memory and no repeated face checks in `Move`, float comparisons as integers, buttons polled with one register read, ITCM chosen again (below) | cache simulation, simulation time per cycle and frame: deathmatch 2.01 → 1.54 ms (busiest quarter 2.33 → 1.83, 2 runs each), server 1 1.98 → 1.56 (2.22 → 2.01, 4 and 3 runs), server 2 2.54 → 2.48 (4.00 → 3.71, 3 and 2 runs: within the noise). Not measured on the console yet |
 
 **Measured on the user's DSi (2026-12-22, build 5d5c604, deathmatch server):
 16.5 fps on average, 61.5 ms per frame** (busiest quarter 12.3 fps, slowest
@@ -494,6 +495,27 @@ out; different rounds, so only roughly comparable:
 | 9f16a23 text, 51 s | 17.3 | 7.2 | 25.9 | 20.5 (12.3) | 4.2 | 199 µs |
 | c936353 wall boxes, 281 s | 19.6 | 5.8 | 26.7 | 13.7 (4.6) | 4.7 | 179 µs |
 
+Cheaper cycle steps in detail (results bit for bit the same: replaytest.sh, 10.7 M
+records; the first and the last item are DS only and not covered by it):
+- `gCycleWallRenderer` followed its cycle with a full `Move`, 16% of all moves.
+  Nothing uses its position, so it stays where it is now.
+- `eTempEdgeMap` was a std::multimap, one allocation per crossed temporary wall. Now
+  a sorted array on the stack.
+- Face checks: a sensor starting exactly at its owner's position skips both, and the
+  last check of the walk in `Move` also serves `FindCurrentFace` (`eFace::IsInside`
+  with two parameters). FindCurrentFace calls with work to do: 52 → 7 per frame.
+- `st_Order` (tMath.h) turns a float into an integer that compares the same way. Used
+  in `IsInside`, `clamp`, the wall box tests.
+- `SDL_PumpEvents` ran ~49 times per frame. It returns after comparing the button
+  register now; X, Y and the touch screen are read every 8 ms (the ARM7 sends them
+  once per screen refresh).
+- Renaming or changing the parameters of a hot function drops it from itcm.txt
+  without a warning. `IsInside` was in main RAM for a while that way.
+- Compare builds by simulation time per cycle and frame, not by fps: two runs of one
+  build had 41 and 22 fps.
+- What is left per cycle and step: two rays to the sides for the wall acceleration,
+  one ahead for rubber, two short ones for the lean animation of near cycles.
+
 Out of memory in detail:
 - A cycle stays in memory until all pieces of its walls are gone from the grid.
   Those go when `eGrid::SimplifyAll` visits their edge: 1 edge per frame plus 2 per
@@ -636,7 +658,8 @@ Recommended next tasks, in order:
 ## 10. Recent history (newest first)
 
 ```
-(this)  out of memory in long rounds: clean up by time, shared palettes
+(this)  cheaper cycle steps: fewer grid moves, no allocations, integer comparisons
+55ba013 out of memory in long rounds: clean up by time, shared palettes
 c936353 wall boxes: rays skip far away walls outside of the grid, fewer face checks
 eed8773 trail store: finished walls converted once, invisible ones skipped
 9f16a23 text: display lists for finished texts, cheap string appends

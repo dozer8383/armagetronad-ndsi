@@ -45,7 +45,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nConfig.h"
 #include "eTeam.h"
 
-#include <map>
+#include <algorithm>
 #include <stdint.h>
 #include <string.h>
 
@@ -178,7 +178,54 @@ struct eTempEdgePassing
     eWall *wall; //!< the wall the object collides with
     REAL ratio;  //!< the location of the collision point on the wall
 };
-typedef std::multimap< REAL, eTempEdgePassing > eTempEdgeMap;
+
+// The collisions sorted by the position along the movement, like in a std::multimap,
+// but without a memory allocation for each of them. There are rarely more than a few.
+class eTempEdgeMap
+{
+public:
+    struct Entry
+    {
+        REAL first;
+        eTempEdgePassing second;
+    };
+    typedef Entry const * const_iterator;
+
+    eTempEdgeMap(): entries_( few_ ), len_( 0 ), capacity_( FEW ) {}
+    ~eTempEdgeMap()
+    {
+        if ( entries_ != few_ )
+            delete[] entries_;
+    }
+
+    void insert( REAL ratio, eTempEdgePassing const & passing )
+    {
+        if ( len_ == capacity_ )
+        {
+            Entry * more = new Entry[ capacity_ *= 2 ];
+            std::copy( entries_, entries_ + len_, more );
+            if ( entries_ != few_ )
+                delete[] entries_;
+            entries_ = more;
+        }
+        int i = len_++;
+        for ( ; i > 0 && st_Order( entries_[i-1].first ) > st_Order( ratio ); --i )
+            entries_[i] = entries_[i-1];
+        entries_[i].first = ratio;
+        entries_[i].second = passing;
+    }
+
+    const_iterator begin() const { return entries_; }
+    const_iterator end() const { return entries_ + len_; }
+private:
+    eTempEdgeMap( eTempEdgeMap const & );
+    eTempEdgeMap & operator = ( eTempEdgeMap const & );
+
+    enum { FEW = 12 };
+    Entry few_[FEW];
+    Entry * entries_;
+    int len_, capacity_;
+};
 
 
 // Floats compared as integers, cheap without a FPU: the order of the bits is the
@@ -382,7 +429,7 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
 #ifdef DEBUG
     grid->Check();
 #endif
-    if (!std::isfinite(dest.x) || !std::isfinite(dest.y))
+    if (!st_IsFinite(dest.x) || !st_IsFinite(dest.y))
     {
         st_Breakpoint();
         return;
@@ -418,9 +465,10 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
         // bounding box of the movement, with a margin for rounding: walls
         // outside of it can't be crossed, and the full intersection test
         // (divisions, an allocation) is skipped for them
+        // (only calculated if it is needed, compared as integers)
         static const REAL boxMargin = .01;
-        REAL const minX = std::min( start.x, stop.x ) - boxMargin, maxX = std::max( start.x, stop.x ) + boxMargin;
-        REAL const minY = std::min( start.y, stop.y ) - boxMargin, maxY = std::max( start.y, stop.y ) + boxMargin;
+        bool haveBox = false;
+        int32_t minX = 0, maxX = 0, minY = 0, maxY = 0;
 
         // and this keeps us from even looking at most of them
         eWallBoxes::Movement const movement( start, stop );
@@ -436,16 +484,25 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
                 eCoord const & b = *other_e->Other()->Point();
                 if ( !boxes[i].Known() )
                     boxes.Set( i, a, b );
-                if ( ( a.x < minX && b.x < minX ) || ( a.x > maxX && b.x > maxX ) ||
-                     ( a.y < minY && b.y < minY ) || ( a.y > maxY && b.y > maxY ) )
+                if ( !haveBox )
+                {
+                    haveBox = true;
+                    minX = st_Order( std::min( start.x, stop.x ) - boxMargin );
+                    maxX = st_Order( std::max( start.x, stop.x ) + boxMargin );
+                    minY = st_Order( std::min( start.y, stop.y ) - boxMargin );
+                    maxY = st_Order( std::max( start.y, stop.y ) + boxMargin );
+                }
+                int32_t const ax = st_Order( a.x ), ay = st_Order( a.y ), bx = st_Order( b.x ), by = st_Order( b.y );
+                if ( ( ax < minX && bx < minX ) || ( ax > maxX && bx > maxX ) ||
+                     ( ay < minY && by < minY ) || ( ay > maxY && by > maxY ) )
                 {
                     continue;
                 }
                 eCoord new_cross;
                 REAL e_ratio, o_ratio;
                 if ( eHalfEdge::Intersect( start, stop, other_e, new_cross, e_ratio, o_ratio ) ){
-                    if (0<=e_ratio && 1>=e_ratio &&
-                            0<=o_ratio && 1>=o_ratio)
+                    int32_t const e = st_Order( e_ratio ), o = st_Order( o_ratio ), one = st_Order( 1 );
+                    if (0<=e && one>=e && 0<=o && one>=o)
                     { // find the fall
                         eWall *w = other_e->GetWall();
                         if (!w)
@@ -459,7 +516,7 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
                             eTempEdgePassing passing;
                             passing.wall = w;
                             passing.ratio = o_ratio;
-                            tempCollisions.insert( std::pair< REAL, eTempEdgePassing >( e_ratio, passing) );
+                            tempCollisions.insert( e_ratio, passing );
                         }
                     }
                 }
@@ -472,6 +529,9 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
 
     // where the walk through the grid starts
     eCoord const walkStart = pos;
+
+    // does FindCurrentFace() have nothing to do at the end?
+    bool stopChecked = false;
 
     if (currentFace){
         // start iterator for collisions with temporary walls
@@ -499,8 +559,9 @@ void eGameObject::Move( const eCoord &dest, REAL startTime, REAL endTime, bool u
             // try the quick way first
             bool const straight = straightGrid && se_Bits( length ) > se_Bits( straightLength ) &&
                                   exit.Find( *currentFace, pos, vec, length, in );
-            if ( !straight && currentFace->IsInside(stop) )
+            if ( !straight && currentFace->IsInside(stop, stopChecked) )
                 break;
+            stopChecked = false;
 
             // count down timeout if we're moving into the wrong direction
             if ( straight && approach.IsObviouslyCloser( vec ) )
@@ -711,6 +772,7 @@ rerun:
         // handle stored temp collisions
         while ( currentTempCollision != tempCollisions.end() )
         {
+            stopChecked = false; // walls may react to this
             eTempEdgePassing const & passing = (*currentTempCollision).second;
             auto res = [&]{ NDS_PROFILE( NDS_PROF_PASSEDGE ); return PassEdge( passing.wall, TIME( (*currentTempCollision).first ), passing.ratio, 0 ); }();
             if(res != eContinue)
@@ -732,6 +794,11 @@ rerun:
     // pos=stop;
 
     // find a replacement face if required
+    if ( stopChecked )
+    {
+        checkedFace_ = currentFace;
+        checkedPos_ = pos;
+    }
     FindCurrentFace();
 
     //#ifdef DEBUG

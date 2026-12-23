@@ -363,6 +363,15 @@ void SDL_SetEventFilter( SDL_EventFilter filter, void * userdata )
 
 void SDL_PumpEvents( void )
 {
+    // The game calls this dozens of times per frame, so check quickly whether there
+    // is anything new. The register has all buttons except X, Y and the touch screen;
+    // those come from the ARM7 once per screen refresh.
+    static unsigned lastScan = 0;
+    unsigned const now = unsigned( NDS_GetMicroseconds() );
+    if ( ( ( REG_KEYINPUT ^ ~keysHeld() ) & 0x3ff ) == 0 && now - lastScan < 8000 )
+        return;
+    lastScan = now;
+
     scanKeys();
     // No repeat events for held buttons: menus repeat by themselves, and the game
     // loop takes a repeated Escape (B, Start) for a new one and opens its menu.

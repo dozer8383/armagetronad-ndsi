@@ -638,6 +638,15 @@ REAL eFace::Insideness(const eCoord& c ) const
 // ckeck if the given point lies inside this face (edges included)
 bool eFace::IsInside(const eCoord &c) const
 {
+    bool exactly;
+    return IsInside( c, exactly );
+}
+
+bool eFace::IsInside(const eCoord &c, bool & exactly) const
+{
+    int32_t const tolerance = st_Order( -EPS );
+    int32_t insideness = 0; // the lowest value below 0
+
     eHalfEdge *run = edge;
     if (!run)
         return false;
@@ -650,33 +659,36 @@ bool eFace::IsInside(const eCoord &c) const
     {
         tASSERT(run && run->Face() == this);
         eCoord *p = run->Point();
-        eCoord ed=*last_p - *p;
-        eCoord cc= c - *p;
-
-        if (ed*cc<-EPS)
+        // (the calculation of Insideness())
+        int32_t const val = st_Order( ( *last_p - *p )*( c - *p ) );
+        if ( val < tolerance )
             return false;
+        if ( val < insideness )
+            insideness = val;
 
         last_p = p;
         run = run->next;
     }
     while (run && stop != run);
+    exactly = insideness >= 0;
 
     // test if the point is in the bounding rectangle of the triangle:
     // flags storing whether there is a point of the triangle with bigger/smaller coordinates
     // than the test coords
     bool xLower=false, xHigher=false, yLower=false, yHigher=false;
     run = edge->next;
-    REAL const xMax = c.x + EPS, xMin = c.x - EPS, yMax = c.y + EPS, yMin = c.y - EPS;
+    int32_t const xMax = st_Order( c.x + EPS ), xMin = st_Order( c.x - EPS );
+    int32_t const yMax = st_Order( c.y + EPS ), yMin = st_Order( c.y - EPS );
     do
     {
-        eCoord const & p = *run->Point();
-        if ( p.x <= xMax )
+        int32_t const x = st_Order( run->Point()->x ), y = st_Order( run->Point()->y );
+        if ( x <= xMax )
             xLower = true;
-        if ( p.x >= xMin )
+        if ( x >= xMin )
             xHigher = true;
-        if ( p.y <= yMax )
+        if ( y <= yMax )
             yLower = true;
-        if ( p.y >= yMin )
+        if ( y >= yMin )
             yHigher = true;
 
         run = run->next;
