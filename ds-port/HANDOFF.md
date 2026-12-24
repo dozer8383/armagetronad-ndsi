@@ -2,8 +2,9 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of cf1c706, "cheaper cycle steps"
-(2026-12-22).
+are out of date; this file is current as of e77124e (2026-12-23), after a
+36-minute console test of cf1c706 found a new crash (section 7, "Silent crash
+to the DSi menu").
 
 ## 1. The project
 
@@ -18,13 +19,21 @@ are out of date; this file is current as of cf1c706, "cheaper cycle steps"
   online with it.
 - **Main open problem: performance, online play first** (the user's priority
   since 2026-12-21). Target: a stable 30 fps (33 ms per frame), also when many
-  cycles converge; 60 would be nice. Last measured on the console: 19.6 fps on
-  average (51 ms), 14 in the busiest quarter. Section 7 starts with the state
-  and the next tasks.
-- **Waiting for the user:**
-  - A console test of 55ba013 (crash fix) and cf1c706 (faster simulation). The
-    card has 55ba013; cf1c706 is not on it yet (it wasn't plugged in).
-  - An answer to the question in section 7, task 1.
+  cycles converge; 60 would be nice. Last measured on the console: 23.0 fps on
+  average (43.5 ms), 17.0 in the busiest quarter (e77124e, 26-minute online
+  run). Section 7 starts with the state and the next tasks.
+- **New: a crash not caused by our own code**, found testing cf1c706 on the
+  console: a white flash and back to the DSi menu after ~36 minutes online,
+  no error text. The out-of-memory fix (55ba013) is NOT the cause this time
+  (heap was healthy, 10+ MB free, when the log stops). Likely cause: a known
+  BlocksDS bug where DSWiFi's `Wifi_Update()` can be re-entered on the ARM7,
+  which our existing ARM9-only threading patch doesn't cover, and which never
+  reproduces in melonDS. Section 7, "Silent crash to the DSi menu", has the
+  detail. **Waiting for the user**: whether to check for a BlocksDS upgrade
+  that fixes it, or build a custom ARM7 core with a one-line workaround
+  (either is a toolchain-level change, see section 2).
+- Task 1 below (simulate far cycles every second frame) is approved by the
+  user but not started yet.
 
 ## 2. Working with this user (standing preferences)
 
@@ -295,9 +304,14 @@ of memory"), 85 of 366 for c936353; with them it was slower:
 | 9f16a23 text, 51 s | 17.3 | 58 | 7.2 | 25.9 | 20.5 (12.3) | 4.2 |
 | c936353 wall boxes, 281 s | 19.6 | 51.0 | 5.8 | 26.7 | 13.7 (4.6) | 4.7 |
 | c936353, busiest quarter | 14.2 | 70.2 | 8.8 | 38.2 | 18.8 (5.4) | 4.4 |
+| e77124e (cf1c706+), 1563 s | 23.0 | 43.5 | 4.2 | 18.9 | 11.5 (3.9) | 8.9 |
+| e77124e, busiest quarter | 17.0 | 58.8 | 7.8 | 27.2 | 17.5 (5.6) | 6.4 |
 
-55ba013 (crash fix) and cf1c706 (cheaper cycle steps) are **not measured on the console
-yet**.
+55ba013 (crash fix): holding up to 26 minutes in, see "Out of memory in detail".
+cf1c706 (cheaper cycle steps) measured above; X/Y/touch polling (changed in
+cf1c706) not separately confirmed, but the run played normally for 26 minutes.
+This run also hit a new crash unrelated to either fix; see "Silent crash to
+the DSi menu" below.
 
 cf1c706 in the cache simulation (ms per frame; 2, 3 and 2 runs):
 
@@ -326,11 +340,13 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
-0. **Get a console log of cf1c706** and compare. Also ask for a long deathmatch round
-   (crash fix) and whether X, Y or touches get lost: their polling changed in
-   cf1c706 and wasn't tested on its own.
-1. **Simulate far away cycles every second frame. Waiting for the user's answer.** The
-   offer: the own cycle and near ones stay exact; far ones are moved along in
+0. **Diagnose/fix the silent ARM7 crash** found in the cf1c706 console test (white
+   flash, back to the DSi menu, ~36 min in). See "Silent crash to the DSi menu"
+   below. Waiting for the user: check for a BlocksDS release that already fixes
+   it, or build a custom ARM7 core with a one-line workaround. Either is a
+   toolchain-level change (ask first, section 2).
+1. **Simulate far away cycles every second frame. Approved by the user, not started.**
+   The own cycle and near ones stay exact; far ones are moved along in
    between and can be slightly off for a frame. Guess, not measured: 5 ms per
    frame in busy moments. Objects are stepped in `eGameObject::TimestepThisWrapper`;
    its `minTimestep` does this on dedicated servers only (`#ifdef DEDICATED`).
@@ -342,9 +358,12 @@ into the grid 4.1, PassEdge 2.2.
 3. **Cycle models**: 3–5 ms per frame, up to 8 in busy moments. `sr_ndsCallList`,
    which sends all display lists, is about 8% of all CPU time. Ideas, not looked
    into: DMA, simpler models far away.
-4. Round changes still stop the game for 0.3–0.8 s (cache simulation). In stock
-   melonDS it was ~125 ms: network sync (`NetSyncIdle`, `sn_Sync`) 35–90,
-   `sg_ParseMap` 26 (parses the same map again each round), cycles 14, grid 7.
+4. Round changes still stop the game for 0.3–0.8 s (cache simulation), but the
+   console's e77124e run had five freezes of 7.6–8.0 s each (61 s total,
+   spread through the whole 26 minutes, not tied to the memory dip) — about
+   10x worse than the cache-sim estimate. Not explained yet; look into this
+   alongside task 0, since a real freeze that long could also be mistaken for
+   the "bogged down" lead-up to the crash.
 5. AI vision, offline games only: `gAISensor` (gAIBase.cpp), ~50 rays per frame with 10
    AIs. Fewer or shorter rays far from the player.
 6. Release build with the non-debug libnds, then measure again.
@@ -399,6 +418,47 @@ Online freezes in detail:
 - `eCameraSensor::LookAround` follows every branch of the walls recursively: in
   a knot of trails 760000 calls, 30 s without a frame (1 run). Now at most 64
   walls per ray on the DS; normally it's one or two.
+
+Silent crash to the DSi menu, in detail (not fixed yet, 2026-12-23):
+- Reported by the user testing cf1c706 on the console: game bogged down, then a
+  white flash and back to the DSi menu, no error text. No profile.txt line after
+  that; the game was gone, not frozen with the log readable.
+- Ruled out: our own failure paths all leave text on the bottom screen and halt
+  instead of returning to the menu — `nds_crash.cpp` (CPU exceptions),
+  `Terminate()` (uncaught C++ exceptions, `bad_alloc`) and `HaltOnExit()` in
+  `nds_main.cpp`. None of them produce a silent reset.
+- Ruled out: the known out-of-memory bug (55ba013). The pulled log (36 minutes,
+  the longest test yet) shows free heap dipping to 43 K once around minute 11,
+  then recovering to 10+ MB and staying there (10.2 MB free) right up to the
+  last line, about 26 minutes in. The game kept running another ~10 minutes
+  after the log stops before it crashed, with memory healthy throughout what
+  was logged.
+- Likely cause: our ARM9-side threading patch
+  (`ds-port/patches/dswifi-2.0.2-threads.patch`) only covers `source/arm9/`.
+  The ARM7 side is a prebuilt BlocksDS core we don't build
+  (`$(BLOCKSDS)/sys/arm7/main_core/arm7_dswifi_maxmod.elf`), so it isn't
+  touched by that patch. A silent ARM7 failure (no custom handler there, unlike
+  our ARM9 one) matches the DSi forcing a return to the system menu.
+  codeberg.org/blocksds/sdk#401 ("DSWiFi (NTR): `Wifi_Update()` can be
+  re-entered on ARM7...", filed Oct 2026 against BlocksDS v1.24.0, confirmed by
+  the reporter) describes exactly this: libnds runs `Wifi_Update()` from both
+  VBlank and a FIFO handler with interrupts enabled; a few-microsecond race
+  between them corrupts over 72 KB of heap right after `Wifi_MainStruct`,
+  including thread contexts and stacks. Two details match: it reproduces
+  **only on real hardware, never in melonDS**, which is why no amount of
+  cache-sim or melonDS testing would have caught it; and it shows up after
+  continuous traffic for anywhere from ~100 seconds to several minutes, which
+  fits a 26–36 minute online session.
+- Not proven. There's no known way to reproduce it in melonDS to verify a fix
+  before putting it back on the console.
+- The five long freezes in this same run (task 4 above) might be an early
+  symptom of the same corruption rather than the round-change freeze; worth
+  checking together.
+- Next step (waiting on the user, toolchain-level change): either check
+  whether a newer BlocksDS release already has this fixed and is safe to
+  upgrade to, or build a custom ARM7 core from BlocksDS source with the
+  reporter's workaround (disable interrupts around `Wifi_Update()` in the FIFO
+  handler path) without upgrading the rest of the toolchain.
 
 Text in detail (ms per frame before → after, cache simulation):
 - `tString <<` created a `std::ostringstream` for every append, and RemoveColors
@@ -575,7 +635,11 @@ Out of memory in detail:
   colors all the time: 532 freed over 24 rounds, no failure.
 - Still growing: dead cycles and their walls as network objects (without anything in
   the grid) until the server deletes them, ~130 KB per minute of a round. That would be
-  enough for ~50 minutes; extrapolated, the longest test was 6.5.
+  enough for ~50 minutes; extrapolated, the longest test was 6.5 (emulated) — now
+  confirmed on the console too: the e77124e run held 10+ MB free through 26
+  minutes logged (43 K was the lowest point, recovered on its own), 36 minutes
+  total before an unrelated crash (see "Silent crash to the DSi menu"). The fix
+  is holding at this length; still untested past ~50 minutes.
 - PC and server code unchanged (all `__NDS__`).
 - Test: `SERVER=dm onlinebench.sh`, `DM` in benchlib.py. The other benchmarks have
   short rounds without respawns and can't show any of this.
