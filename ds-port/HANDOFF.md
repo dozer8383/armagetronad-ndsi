@@ -18,9 +18,10 @@ in detail").
   local games against AIs, both-screen HUD, Wi-Fi, the internet server list,
   and **joining and playing on real internet servers**. The user has played
   online with it.
-- **Server list didn't load on the console** (reported 2026-12-24): fixed as far as
-  it can be reproduced in melonDS; **not confirmed on the console**. Without a
-  Wi-Fi connection the port never tried again (section 6, "Wi-Fi").
+- **Online Multiplayer hung on the console** (reported 2026-12-24): blank top screen, or
+  stuck after "Connecting to". Both reproduced in melonDS with a dead Wi-Fi link and
+  fixed there; **not confirmed on the console**, and why the link would be dead there is
+  unknown (section 6, "Online Multiplayer hangs").
 - **Main open problem: performance, online play first** (the user's priority
   since 2026-12-21). Target: a stable 30 fps (33 ms per frame), also when many
   cycles converge; 60 would be nice. Last measured on the console: 23.0 fps on
@@ -306,9 +307,39 @@ Wi-Fi (`nds_net.cpp`):
   (`Wifi_DisconnectAP()` at the DHCP step): no servers before, 146 after. Attempts that
   always fail: the message, then back to the menu. Link lost during a game against
   onlinebench.sh's server: back after a few seconds, still in the game.
-- Which of the cases the user's console had is unknown. The "wifi:" lines on the
-  bottom screen tell; ask for them if the list still doesn't load. With "wifi:
-  connected" there, the cause is something else (DNS, UDP to port 4533).
+
+Online Multiplayer hangs (2026-12-24, second part):
+- The console's card (`profile.txt`, four sessions that day): each ends when Online is
+  pressed, the last one with one more frame after 1.4 s. By free heap at startup, the last
+  two ran ROMs of the unfinished NWRAM work, without 9553478; the first two don't fit
+  9553478 either. So that fix had probably not been on the console yet.
+- Same picture in melonDS with 9553478's parent and a link lost while dswifi goes on
+  saying "associated": black for more than 4 minutes. With 9553478, a link lost after
+  "Connecting to": "did not answer", then 105 s without a frame, again and again.
+- Reason: names are looked up without a background thread, 26 s each if nobody answers.
+  The masters were looked up all four at once, and so was the saved server list, *before*
+  "Connecting to": 50 of the 148 entries on the user's card have host names. So one name
+  that the DNS server doesn't answer is also enough, with working Wi-Fi.
+- Now `nds_NetLookup` (nds_net.cpp): a thread of its own, at most 8 s (3 s once others were
+  answered), ends when the link is lost, answers are remembered for 10 minutes. No answer
+  at all on a new connection, or twice in a row: the link counts as dead, reconnect.
+- Names are only looked up when a server is contacted, not to compare list entries or when
+  loading the list (`nServerInfoBase::AddressKnown`). The list is there after ~2.3 s.
+- The login loop notices a lost link; the browser then waits for Wi-Fi and starts over, up
+  to 3 times. The login timeout now starts after the lookup: the game time was behind by
+  it, so the 5 s were over at once.
+- Tested in melonDS with the files of the user's card and throwaway hooks: link lost early,
+  link lost at "Connecting to", nobody answers two lookups, one name of the list never
+  answers, two real servers joined.
+- **If it still hangs on the console**: `online.txt` in the user directory (with
+  NDS_PROFILE_LOG 1) has a line before and after each step, with dswifi's mode and packet
+  counts. And after 20 s without a frame the watchdog (nds_crash.cpp) writes there and on
+  the bottom screen where the main thread is; symbolize with addr2line and the .elf of
+  exactly that ROM. Tested with an endless loop.
+- Not the cause: unfinished polygons (they lock up the real 3D hardware, not melonDS; a
+  check in the emulator found none in 1500 frames), the files on the card.
+- FAT times of the console look 6 hours early on this PC: Linux takes them as UTC. The
+  console's clock is right.
 - On real hardware the user must set up Wi-Fi in DSi System Settings. An
   in-game AP picker with a WPA2 key entry is a possible later task.
 
@@ -372,7 +403,8 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
-0. **First check on the console that the server list loads** (section 6, "Wi-Fi").
+0. **First check on the console that the server list loads** (section 6, "Online
+   Multiplayer hangs"), and fetch `online.txt`.
    Then **have the user play the fixed build**, best 15 minutes or more on
    one deathmatch server with `NDS_PROFILE_LOG 1`, then look at the free heap of
    each session (`profstat.py`). It falls during a round and should be back at ~8.5 MB after
@@ -456,8 +488,10 @@ Online freezes in detail:
   DATA_END; its status word has RESP_END and the TX request, but not DATA_END.
   Likely cause, not proven: `tmio1Isr` (libnds, arm7/tmio.twl.c) reads the status and
   then clears all bits, also one that was set in between. Same code in libnds master
-  of 2026-12-23, no issue found. Clearing only the bits that were read would fix that,
-  but needs an ARM7 core of our own (or a fix upstream). Whether it happens on the
+  of 2026-12-23, no issue found. **Tested 2026-12-24, no support for it**: a log line per
+  frame in online games, 49000 writes with BlocksDS' ARM7 core and 39000 with one that
+  clears only the bits it read: no hang in either, and the changed one was slower (20%
+  fewer frames). Not used. Whether it happens on the
   console is unknown: no report of it, and the timing there is different. Practically
   only with NDS_PROFILE_LOG on, which writes every second. May also be the hang above.
 - `eCameraSensor::LookAround` follows every branch of the walls recursively: in
@@ -806,7 +840,8 @@ values):
 ## 10. Recent history (newest first)
 
 ```
-(this)  Wi-Fi reconnects, server browser and joining wait for it
+(this)  Online Multiplayer hangs: time limits for lookups, dead links, watchdog
+9553478 Wi-Fi reconnects, server browser and joining wait for it
 ddbb5a0 crash to the DSi menu: out of memory, two leaks
 cf1c706 cheaper cycle steps: fewer grid moves, no allocations, integer comparisons
 55ba013 out of memory in long rounds: clean up by time, shared palettes

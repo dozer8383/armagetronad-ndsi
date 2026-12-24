@@ -297,6 +297,20 @@ void gServerBrowser::BrowseSpecialMaster( nServerInfoBase * master, char const *
 
     nServerInfo::DeleteAll();
     nServerInfo::GetFromMaster( master, prefix );
+#ifdef __NDS__
+    // The connection can also be lost on the way, or turn out to be dead. (The master
+    // server has to be chosen again, unless it was a special one.)
+    for ( int tries = 0; tries < 3 && !nds_NetConnected(); ++tries )
+    {
+        if ( !sg_NDSWaitForWifi() )
+        {
+            sr_textOut = to;
+            nServerInfo::SetCreator( cback );
+            return;
+        }
+        nServerInfo::GetFromMaster( master, prefix );
+    }
+#endif
     nServerInfo::Save();
 
 #ifdef SERVER_SURVEY

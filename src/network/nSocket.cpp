@@ -118,6 +118,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifdef __NDS__
 // dswifi (lwIP) doesn't provide error strings for getaddrinfo()
 static char const * gai_strerror( int ) { return "address lookup failed"; }
+#include "nds_net.h"
 #endif
 
 // print packet sources and destinations
@@ -622,7 +623,11 @@ void ANET_GetHostList( char const * hostname, nHostList & hostList, int net_host
     {
         // look up hostname
         struct addrinfo * info = NULL;
+#ifdef __NDS__
+        int ret = nds_NetLookup( hostname, &info );
+#else
         int ret = getaddrinfo( hostname, NULL, NULL, &info );
+#endif
         if ( ret || !info )
         {
             con << "Error looking up " << ( hostname ? hostname : "localhost" ) << " : " << tString::FromUnknown( gai_strerror( ret ) ) << "\n";
@@ -1148,7 +1153,12 @@ public:
             struct addrinfo *res = NULL, hints;
             memset( &hints, 0, sizeof( hints ) );
             hints.ai_family = AF_INET;
+#ifdef __NDS__
+            // (with a time limit: nothing runs in the background here)
+            int ret = nds_NetLookup( hostname_, &res );
+#else
             int ret = getaddrinfo( hostname_, NULL, &hints, &res );
+#endif
     
             // bulk waiting work is done, the rest of the function can be
             // synced to the foreground

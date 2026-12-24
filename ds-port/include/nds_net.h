@@ -22,6 +22,18 @@ bool nds_NetConnected( void );
 /* Somebody is waiting for the connection: ends a long pause between attempts. */
 void nds_NetHurry( void );
 
+/* getaddrinfo() for IPv4 with a time limit (8 s) that ends early when the connection
+ * is lost. The normal one takes 26 s per name if nobody answers. No answer at all
+ * means that the connection is dead, whatever the Wi-Fi says: connects again. */
+struct addrinfo;
+int nds_NetLookup( char const * host, struct addrinfo ** result );
+
+/* One line about what the network is doing, with the time and the state of the Wi-Fi:
+ * for the log on the bottom screen, and with NDS_PROFILE_LOG also for online.txt in
+ * the user directory, to find out where it stops on a console. */
+void nds_NetNote( char const * format, ... ) __attribute__(( format( printf, 1, 2 ) ));
+void nds_NetNotesToFile( bool on );
+
 /* Short state for the status row ("wifi ok", "wifi ...", ...). */
 char const * nds_NetTag( void );
 // packets that arrived but were dropped because the receive queue was full

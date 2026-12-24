@@ -85,6 +85,7 @@ void nds_Startup( void )
     nds_BottomInit();
 
     nds_InstallCrashHandler(); // libnds' handler can't run in DSi mode
+    nds_StartWatchdog();
     NDS_GetMicroseconds(); // starts the clock
     std::set_terminate( Terminate );
 

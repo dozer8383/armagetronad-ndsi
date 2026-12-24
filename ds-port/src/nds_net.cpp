@@ -10,11 +10,16 @@
  * tries again after a pause, for as long as the game runs.
  */
 #include "nds_net.h"
+#include "nds_port.h"
 
 #include <nds.h>
 #include <dswifi9.h>
+#include <arpa/inet.h>
+#include <netdb.h>
 #include <netinet/in.h>
+#include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // dswifi's shared state, for WifiData->curMode: Wifi_AssocStatus() goes on saying
@@ -46,6 +51,8 @@ char  s_tag[24] = "wifi off";
 
 const unsigned ATTEMPT_SECONDS = 20; // from the start of the search to the IP address
 const unsigned SCAN_SECONDS = 4;     // look for melonAP that long
+const unsigned LOOKUP_SECONDS = 8;       // for a host name
+const unsigned LOOKUP_SECONDS_LATER = 3; // when others were answered (lwIP asks again after 1 and 2 s)
 const unsigned MAX_PAUSE = 15;       // seconds between attempts: 1, 2, 4, 8, 15, 15, ...
 char const EMULATOR_AP[] = "melonAP";
 
@@ -80,6 +87,10 @@ int SavedAPs()
 {
     return Wifi_GetData( WIFIGETDATA_NUMWFCAPS, 0, NULL );
 }
+
+bool s_notesToFile = false;
+bool s_lookupsWork = false;   // host names: somebody answered since the last connection
+int  s_lookupsUnanswered = 0; // in a row
 
 void Connect()
 {
@@ -144,7 +155,7 @@ void PollConnection()
     {
         if ( WifiData->curMode != WIFIMODE_CONNECTED )
         {
-            printf( "\x1b[31mwifi: connection lost\x1b[39m, reconnecting\n" );
+            nds_NetNote( "wifi: connection lost, reconnecting" );
             Pause( "wifi lost" );
         }
         return;
@@ -152,7 +163,7 @@ void PollConnection()
 
     if ( status == ASSOCSTATUS_CANNOTCONNECT || NDS_GetMicroseconds() > s_until )
     {
-        printf( "\x1b[33mwifi: %s\x1b[39m, trying again\n",
+        nds_NetNote( "wifi: %s, trying again",
                 status == ASSOCSTATUS_CANNOTCONNECT ? "can't connect" :
                 status == ASSOCSTATUS_SEARCHING     ? "access point not found" :
                 status == ASSOCSTATUS_ACQUIRINGDHCP ? "no IP address (DHCP)" : "no answer" );
@@ -175,17 +186,177 @@ void PollConnection()
     case ASSOCSTATUS_ASSOCIATED:
         s_state = STATE_CONNECTED;
         s_failures = 0;
+        s_lookupsWork = false;
+        s_lookupsUnanswered = 0;
         SetTag( "wifi ok" );
         PrintIP();
+        nds_NetNote( "wifi: connected" );
         break;
     default:
         break;
     }
 }
 
+// ---- host names ----
+
+struct Lookup
+{
+    char host[128];
+    addrinfo * result;
+    int error;
+    volatile bool done, abandoned; // changed with interrupts off
+};
+
+// The server list has dozens of entries, but only about 15 different names.
+struct CachedName
+{
+    char host[64];
+    in_addr address;
+    bool found;
+    unsigned long long until;
+};
+CachedName s_names[32];
+int s_nextName = 0;
+
+void Remember( char const * host, addrinfo const * result )
+{
+    if ( strlen( host ) >= sizeof( CachedName::host ) )
+        return;
+    CachedName & n = s_names[s_nextName];
+    s_nextName = ( s_nextName + 1 ) % ( sizeof( s_names ) / sizeof( s_names[0] ) );
+    strcpy( n.host, host );
+    n.found = result != 0;
+    if ( result )
+        n.address = reinterpret_cast< sockaddr_in const * >( result->ai_addr )->sin_addr;
+    n.until = In( result ? 600 : 120 );
+}
+
+int LookupThread( void * arg )
+{
+    Lookup * l = static_cast< Lookup * >( arg );
+    addrinfo hints;
+    memset( &hints, 0, sizeof( hints ) );
+    hints.ai_family = AF_INET;
+    l->error = getaddrinfo( l->host, NULL, &hints, &l->result );
+
+    int old = enterCriticalSection();
+    bool abandoned = l->abandoned;
+    l->done = true;
+    leaveCriticalSection( old );
+    if ( abandoned )
+    {
+        // nobody waits any more
+        if ( !l->error && l->result )
+            freeaddrinfo( l->result );
+        free( l );
+    }
+    return 0;
+}
+
 } // namespace
 
 extern "C" {
+
+void nds_NetNotesToFile( bool on )
+{
+    s_notesToFile = on;
+}
+
+void nds_NetNote( char const * format, ... )
+{
+    char text[160];
+    va_list args;
+    va_start( args, format );
+    vsnprintf( text, sizeof( text ), format, args );
+    va_end( args );
+    unsigned ms = unsigned( NDS_GetMicroseconds() / 1000 );
+    printf( "%s\n", text );
+    if ( !s_notesToFile )
+        return;
+    char path[64];
+    snprintf( path, sizeof( path ), "%s/online.txt", nds_UserDir() );
+    // (closed each time: the next line may never come)
+    if ( FILE * f = fopen( path, "a" ) )
+    {
+        fprintf( f, "%u.%03u wifi %d/%d received %u sent %u | %s\n", ms / 1000, ms % 1000,
+                 WifiData ? WifiData->curMode : -1, int( s_state ),
+                 // (dswifi 2.0.2 counts what it receives in DSi mode as sent)
+                 WifiData ? unsigned( WifiData->stats[WSTAT_TXPACKETS] ) : 0,
+                 WifiData ? unsigned( WifiData->stats[WSTAT_TXQUEUEDPACKETS] ) : 0, text );
+        fclose( f );
+    }
+}
+
+int nds_NetLookup( char const * host, addrinfo ** result )
+{
+    *result = 0;
+    addrinfo hints;
+    memset( &hints, 0, sizeof( hints ) );
+    hints.ai_family = AF_INET;
+    in_addr dummy;
+    if ( inet_aton( host, &dummy ) )
+        return getaddrinfo( host, NULL, &hints, result ); // just a number
+
+    unsigned long long const start = NDS_GetMicroseconds();
+    for ( CachedName const & n : s_names )
+        if ( n.until > start && !strcmp( n.host, host ) )
+            return n.found ? getaddrinfo( inet_ntoa( n.address ), NULL, &hints, result ) : EAI_FAIL;
+
+    if ( !nds_NetConnected() || strlen( host ) >= sizeof( Lookup::host ) )
+        return EAI_FAIL;
+    Lookup * l = static_cast< Lookup * >( calloc( 1, sizeof( Lookup ) ) );
+    if ( !l )
+        return EAI_FAIL;
+    strcpy( l->host, host );
+    nds_NetNote( "looking up %s", host );
+    unsigned long long const end = In( s_lookupsWork ? LOOKUP_SECONDS_LATER : LOOKUP_SECONDS );
+    unsigned const received = WifiData->stats[WSTAT_TXPACKETS]; // (see nds_NetNote)
+    if ( cothread_create( LookupThread, l, 8 * 1024, COTHREAD_DETACHED ) == -1 )
+    {
+        free( l );
+        return EAI_FAIL;
+    }
+    while ( !l->done && NDS_GetMicroseconds() < end && nds_NetConnected() )
+    {
+        cothread_yield_irq( IRQ_VBLANK );
+        nds_NetPoll();
+    }
+
+    int old = enterCriticalSection();
+    bool const done = l->done;
+    l->abandoned = !done;
+    leaveCriticalSection( old );
+    unsigned const ms = unsigned( ( NDS_GetMicroseconds() - start ) / 1000 );
+    if ( !done )
+    {
+        if ( !nds_NetConnected() )
+        {
+            nds_NetNote( "connection lost while looking up %s", host );
+            return EAI_FAIL;
+        }
+        nds_NetNote( "no answer for %s after %u ms", host, ms );
+        // It can also be the name: there are servers with outdated ones in the list. The
+        // connection is to blame if it never worked and nothing at all arrived, or if it
+        // happens twice in a row.
+        ++s_lookupsUnanswered;
+        if ( s_lookupsUnanswered < 2 && ( s_lookupsWork || WifiData->stats[WSTAT_TXPACKETS] != received ) )
+            Remember( host, 0 );
+        else
+        {
+            nds_NetNote( "wifi: connection seems dead, reconnecting" );
+            Pause( "wifi lost" );
+        }
+        return EAI_FAIL;
+    }
+    int const error = l->error;
+    *result = l->result;
+    free( l );
+    s_lookupsWork = true;
+    s_lookupsUnanswered = 0;
+    Remember( host, error ? 0 : *result );
+    nds_NetNote( "%s: %s after %u ms", host, error ? "not found" : "found", ms );
+    return error;
+}
 
 void nds_NetInit( void )
 {

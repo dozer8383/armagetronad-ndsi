@@ -5,6 +5,7 @@
  * the host with:
  *   arm-none-eabi-addr2line -f -C -e build/armagetronad-dsi.elf <addresses>
  */
+#include "nds_net.h"
 #include "nds_port.h"
 
 #include <nds.h>
@@ -82,4 +83,59 @@ void nds_InstallCrashHandler( void )
     SystemVectors.undefined = nds_ExcUndefined;
     setVectorBase( 0 );
     leaveCriticalSection( old );
+}
+
+// ---- the game stands still, but nothing crashed ----
+
+namespace
+{
+
+const int WATCHDOG_FRAMES = 20 * 60;
+volatile int s_stillFrames = 0;
+cothread_info_t const * s_mainThread = 0;
+
+int WatchdogThread( void * )
+{
+    while ( true )
+    {
+        cothread_yield_irq( IRQ_VBLANK );
+        if ( ++s_stillFrames != WATCHDOG_FRAMES )
+            continue;
+
+        // This thread has the higher priority, so the main thread isn't running now and
+        // its registers are in its thread information.
+        uint32_t const sp = s_mainThread->cpu.sp;
+        char text[128];
+        int n = snprintf( text, sizeof( text ), "%lx %lx", (unsigned long)s_mainThread->cpu.pc,
+                          (unsigned long)s_mainThread->cpu.lr );
+        int found = 0;
+        for ( uint32_t a = sp & ~3u; a < 0x03000000 && a < sp + 4096 && found < 10; a += 4 )
+        {
+            uint32_t const v = *reinterpret_cast< uint32_t const * >( a );
+            if ( IsCode( v ) && v != s_mainThread->cpu.lr && n < int( sizeof( text ) ) - 10 )
+            {
+                n += snprintf( text + n, sizeof( text ) - n, " %lx", (unsigned long)v );
+                ++found;
+            }
+        }
+        printf( "\n\x1b[31mno frame for 20 s\x1b[39m, 3D %s, waiting for irq %lx signal %lx, at:\n%s\n",
+                GFX_STATUS & ( 1 << 27 ) ? "busy" : "idle", (unsigned long)s_mainThread->wait_irq_mask,
+                (unsigned long)s_mainThread->wait_signal_id, text );
+        nds_NetNote( "no frame for 20 s: 3D %d irq %lx signal %lx: %s", int( ( GFX_STATUS >> 27 ) & 1 ),
+                     (unsigned long)s_mainThread->wait_irq_mask, (unsigned long)s_mainThread->wait_signal_id, text );
+    }
+    return 0;
+}
+
+} // namespace
+
+void nds_StartWatchdog( void )
+{
+    s_mainThread = reinterpret_cast< cothread_info_t const * >( cothread_get_current() );
+    cothread_create_priority( WatchdogThread, 0, 8 * 1024, 16, COTHREAD_DETACHED );
+}
+
+void nds_Alive( void )
+{
+    s_stillFrames = 0;
 }

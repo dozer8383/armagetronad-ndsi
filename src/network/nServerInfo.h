@@ -77,6 +77,11 @@ public:
     bool operator == ( const nServerInfoBase & other ) const;
     bool operator != ( const nServerInfoBase & other ) const;
 
+#ifdef __NDS__
+    //! true if GetAddress() doesn't have to look up a name, which stops the game until the answer comes
+    bool AddressKnown() const { return address_.get() || isdigit( connectionName_[0] ); }
+#endif
+
     void WriteSync( Network::SmallServerInfoBase & info ) const;  //!< writes data to network message
     void ReadSync ( Network::SmallServerInfoBase const & info,
                     nSenderInfo                  const & sender ); //!< reads data from network message

@@ -38,6 +38,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "nSocket.h"
 
+#ifdef __NDS__
+#include "nds_net.h"
+#endif
 #include "nServerInfo.h"
 #include "nNetObject.h"
 
@@ -680,8 +683,10 @@ void nServerInfo::Load(const tPath& path, const char *filename)
             // record server
             tRecorder::Record( section, *server );
             
+#ifndef __NDS__ // (there it would not happen in the background)
             // preemptively resolve DNS
             server->GetAddress();
+#endif
 
             CheckDuplicate( server );
         }
@@ -1143,11 +1148,22 @@ void nServerInfo::GetSmallServerInfo( Network::SmallServerInfo const & info,
     }
 
     // second pass, look harder if no match was found. Use DNS lookup if it's ready.
+#ifdef __NDS__
+    if ( !n && baseInfo.AddressKnown() )
+#else
     if(!n)
+#endif
     {
         run = GetFirstServer();
         while(run && !n)
         {
+#ifdef __NDS__
+            if ( !run->AddressKnown() )
+            {
+                run = run->Next();
+                continue;
+            }
+#endif
             if( !run->GetAddress().DNSInProcess() && !baseInfo.GetAddress().DNSInProcess() &&
                   run->GetAddress() == baseInfo.GetAddress()  )
                 n = run;
@@ -1171,7 +1187,11 @@ void nServerInfo::GetSmallServerInfo( Network::SmallServerInfo const & info,
         n->Alive();
 
         // on update, prefer to keep the IP version to avoid needless DNS loopups.
-        if ( n->GetConnectionName() != baseInfo.GetConnectionName() && n->GetAddress().ToString() != n->ToString() )
+        if ( n->GetConnectionName() != baseInfo.GetConnectionName() &&
+#ifdef __NDS__
+             n->AddressKnown() &&
+#endif
+             n->GetAddress().ToString() != n->ToString() )
         {
             n->SetConnectionName( baseInfo.GetConnectionName() );
         }
@@ -1629,6 +1649,9 @@ nServerInfoBase *nServerInfo::GetFromMaster(nServerInfoBase *masterInfo, char co
 
     // connect to the master server
     con << tOutput("$network_master_connecting", masterInfo->GetName() );
+#ifdef __NDS__
+    nds_NetNote( "master server: %s", static_cast< char const * >( masterInfo->GetConnectionName() ) );
+#endif
 
     nConnectError error = nTIMEOUT;
     //try
@@ -1652,6 +1675,16 @@ nServerInfoBase *nServerInfo::GetFromMaster(nServerInfoBase *masterInfo, char co
         }
     #endif // _MSC_VER
     */
+
+#ifdef __NDS__
+    nds_NetNote( "master server: %s", error == nOK ? "logged in" : error == nTIMEOUT ? "no answer" : error == nDENIED ? "denied" : "aborted" );
+    if ( error == nTIMEOUT && !nds_NetConnected() )
+    {
+        // not the master server's fault: the caller connects and tries again
+        masterInfo->ClearAddress();
+        return NULL;
+    }
+#endif
 
     switch( error )
     {
@@ -1721,6 +1754,10 @@ nServerInfoBase *nServerInfo::GetFromMaster(nServerInfoBase *masterInfo, char co
     o.SetTemplateParameter(1, sn_ServerCount);
     o << "$network_master_finish";
     con << o;
+
+#ifdef __NDS__
+    nds_NetNote( "master server: %d servers", sn_ServerCount );
+#endif
 
     // remove servers that are no longer listed on the master
     run = GetFirstServer();
@@ -2192,7 +2229,9 @@ void nServerInfo::StartQueryAll( QueryType queryType )                         /
 
         // do a DNS query of the server
         run->ClearAddress();
+#ifndef __NDS__ // (there it happens when the server's turn comes, not in the background)
         run->GetAddress();
+#endif
 
         run->queried         = 0;
         run->advancedInfoSet = 0;
@@ -2685,6 +2724,13 @@ nServerInfoBase::~nServerInfoBase()
 
 bool nServerInfoBase::operator ==( const nServerInfoBase & other ) const
 {
+#ifdef __NDS__
+    // Looking up a name stops the game until the answer comes: not just to compare
+    if ( !AddressKnown() || !other.AddressKnown() )
+    {
+        return port_ == other.port_ && connectionName_ == other.connectionName_;
+    }
+#endif
     if( GetAddress().DNSInProcess() || other.GetAddress().DNSInProcess() )
     {
         return port_ == other.port_ && connectionName_ == other.connectionName_;

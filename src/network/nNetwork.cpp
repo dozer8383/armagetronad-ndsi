@@ -36,6 +36,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nProtoBuf.h"
 #include "nConfig.h"
 #include "nKrawall.h"
+#ifdef __NDS__
+#include "nds_net.h"
+#endif
 #include "tSysTime.h"
 #include "tRecorder.h"
 #include "tRandom.h"
@@ -3203,6 +3206,12 @@ nConnectError sn_Connect( nAddress const & server, nLoginType loginType, nSocket
     login_failed=false;
     login_succeeded=false;
 
+#ifdef __NDS__
+    // Looking up the server's name may just have taken seconds. The game time doesn't
+    // know yet, and would jump past the timeout with the first step below.
+    tAdvanceFrame();
+#endif
+
     nTimeRolling timeout=tSysTimeFloat()+5;
 
     static REAL resend = .25;
@@ -3217,6 +3226,12 @@ nConnectError sn_Connect( nAddress const & server, nLoginType loginType, nSocket
             nMessageBase::SendCollected(0);
         }
 
+#ifdef __NDS__
+        // no frames are drawn here, so nobody else notices a lost connection
+        nds_NetPoll();
+        if ( !nds_NetConnected() )
+            break;
+#endif
         tAdvanceFrame(10000);
         sn_Receive();
         sn_SendPlanned();

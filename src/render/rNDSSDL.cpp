@@ -767,6 +767,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
         nds_BottomFrame();
     }
     nds_NetPoll();
+    nds_Alive();
 
     // What the geometry engine kept of this frame after clipping. The hardware
     // drops everything beyond 2048 polygons or 6144 vertices.
@@ -845,6 +846,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
                   nds_prof.total[NDS_PROF_NET] / perFrame, ( nds_prof.total[NDS_PROF_SIM] + simParts ) / perFrame,
                   nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
                   other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
+        nds_NetNotesToFile( sr_ndsProfileLog );
         if ( sr_ndsProfileLog )
             sr_ndsLogProfile( frames, period, worstFrame, other, sentSum, keptPolys, keptVertices, overflows );
         keptPolys = keptVertices = overflows = 0;
