@@ -1900,6 +1900,11 @@ bool ConnectToServerCore(nServerInfoBase *server)
 
 void ConnectToServer(nServerInfoBase *server)
 {
+#ifdef __NDS__
+    if ( !sg_NDSWaitForWifi() )
+        return;
+#endif
+
     bool to = sr_textOut;
 
     bool okToRedirect = ConnectToServerCore( server );

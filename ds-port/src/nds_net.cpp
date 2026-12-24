@@ -5,6 +5,9 @@
  * Internet). Without saved access points, it looks for melonDS's emulated
  * open access point ("melonAP") so the port can be tested in the emulator.
  * Progress goes to the log; the status row shows a short tag.
+ *
+ * Whatever goes wrong (no answer, wrong moment, link lost during a game), it
+ * tries again after a pause, for as long as the game runs.
  */
 #include "nds_net.h"
 
@@ -13,6 +16,13 @@
 #include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
+
+// dswifi's shared state, for WifiData->curMode: Wifi_AssocStatus() goes on saying
+// "associated" after the link is lost (2.0.2 and master of December 2026)
+#include "common/wifi_shared.h"
+extern "C" volatile Wifi_MainStruct * WifiData;
+
+unsigned long long NDS_GetMicroseconds( void );
 
 namespace
 {
@@ -24,18 +34,25 @@ enum State
     STATE_SCANNING,   // looking for melonAP
     STATE_OPEN,       // connecting to melonAP
     STATE_CONNECTED,
-    STATE_FAILED
+    STATE_PAUSE       // after a failure; tries again at s_until
 };
 
 State s_state = STATE_OFF;
 int   s_lastStatus = -1;
-int   s_retries = 0;
-int   s_scanFrames = 0;
+int   s_failures = 0;               // since the last connection
+unsigned long long s_until = 0;     // end of the pause, or of the time for this attempt
+unsigned long long s_lastPoll = 0;
 char  s_tag[24] = "wifi off";
 
-const int  MAX_RETRIES = 1;        // failed attempts at the saved APs are retried once
-const int  SCAN_FRAMES = 4 * 30;   // look for melonAP that many frames (~4 s)
+const unsigned ATTEMPT_SECONDS = 20; // from the start of the search to the IP address
+const unsigned SCAN_SECONDS = 4;     // look for melonAP that long
+const unsigned MAX_PAUSE = 15;       // seconds between attempts: 1, 2, 4, 8, 15, 15, ...
 char const EMULATOR_AP[] = "melonAP";
+
+unsigned long long In( unsigned seconds )
+{
+    return NDS_GetMicroseconds() + seconds * 1000000ull;
+}
 
 void SetTag( char const * tag )
 {
@@ -55,9 +72,39 @@ void PrintIP()
 void StartScan()
 {
     Wifi_ScanMode();
-    s_scanFrames = 0;
+    s_until = In( SCAN_SECONDS );
     s_state = STATE_SCANNING;
+}
+
+int SavedAPs()
+{
+    return Wifi_GetData( WIFIGETDATA_NUMWFCAPS, 0, NULL );
+}
+
+void Connect()
+{
+    s_lastStatus = -1;
     SetTag( "wifi ..." );
+    if ( SavedAPs() > 0 )
+    {
+        Wifi_AutoConnect();
+        s_until = In( ATTEMPT_SECONDS );
+        s_state = STATE_SAVED;
+    }
+    else
+        StartScan();
+}
+
+// Gives up this attempt. The pause is also needed by dswifi: the ARM7 only leaves
+// its error state when it sees that nobody asks for a connection any more.
+void Pause( char const * tag )
+{
+    Wifi_DisconnectAP();
+    unsigned seconds = s_failures < 4 ? 1u << s_failures : MAX_PAUSE;
+    ++s_failures;
+    s_until = In( seconds );
+    s_state = STATE_PAUSE;
+    SetTag( tag );
 }
 
 // during the scan: connect once melonAP shows up
@@ -75,23 +122,44 @@ void PollScan()
         {
             printf( "wifi: no saved access points; using the emulator's %s\n", EMULATOR_AP );
             Wifi_ConnectOpenAP( &ap );
+            s_until = In( ATTEMPT_SECONDS );
             s_state = STATE_OPEN;
             s_lastStatus = -1;
             return;
         }
     }
-    if ( ++s_scanFrames >= SCAN_FRAMES )
+    if ( NDS_GetMicroseconds() > s_until )
     {
-        printf( "\x1b[33mwifi: no access points saved in the console's settings\x1b[39m\n" );
-        Wifi_IdleMode();
-        s_state = STATE_FAILED;
-        SetTag( "wifi: no AP" );
+        if ( s_failures == 0 )
+            printf( "\x1b[33mwifi: no access points saved in the console's settings\x1b[39m\n" );
+        Pause( "wifi: no AP" );
     }
 }
 
 void PollConnection()
 {
-    int status = Wifi_AssocStatus();
+    int status = Wifi_AssocStatus(); // (also what makes dswifi go on to the next step)
+
+    if ( s_state == STATE_CONNECTED )
+    {
+        if ( WifiData->curMode != WIFIMODE_CONNECTED )
+        {
+            printf( "\x1b[31mwifi: connection lost\x1b[39m, reconnecting\n" );
+            Pause( "wifi lost" );
+        }
+        return;
+    }
+
+    if ( status == ASSOCSTATUS_CANNOTCONNECT || NDS_GetMicroseconds() > s_until )
+    {
+        printf( "\x1b[33mwifi: %s\x1b[39m, trying again\n",
+                status == ASSOCSTATUS_CANNOTCONNECT ? "can't connect" :
+                status == ASSOCSTATUS_SEARCHING     ? "access point not found" :
+                status == ASSOCSTATUS_ACQUIRINGDHCP ? "no IP address (DHCP)" : "no answer" );
+        Pause( "wifi failed" );
+        return;
+    }
+
     if ( status == s_lastStatus )
         return;
     s_lastStatus = status;
@@ -102,36 +170,13 @@ void PollConnection()
     case ASSOCSTATUS_AUTHENTICATING:
     case ASSOCSTATUS_ASSOCIATING:
     case ASSOCSTATUS_ACQUIRINGDHCP:
-        SetTag( "wifi ..." );
         printf( "\x1b[90mwifi: %s\x1b[39m\n", ASSOCSTATUS_STRINGS[status] );
         break;
     case ASSOCSTATUS_ASSOCIATED:
         s_state = STATE_CONNECTED;
+        s_failures = 0;
         SetTag( "wifi ok" );
         PrintIP();
-        break;
-    case ASSOCSTATUS_CANNOTCONNECT:
-        if ( s_state == STATE_SAVED && s_retries++ < MAX_RETRIES )
-        {
-            printf( "\x1b[33mwifi: can't connect, retrying\x1b[39m\n" );
-            Wifi_AutoConnect();
-            s_lastStatus = -1;
-        }
-        else
-        {
-            printf( "\x1b[31mwifi: can't connect to %s\x1b[39m\n",
-                    s_state == STATE_SAVED ? "the saved access points" : EMULATOR_AP );
-            s_state = STATE_FAILED;
-            SetTag( "wifi failed" );
-        }
-        break;
-    case ASSOCSTATUS_DISCONNECTED:
-        if ( s_state == STATE_CONNECTED )
-        {
-            printf( "\x1b[31mwifi: disconnected\x1b[39m\n" );
-            s_state = STATE_FAILED;
-            SetTag( "wifi off" );
-        }
         break;
     default:
         break;
@@ -147,25 +192,24 @@ void nds_NetInit( void )
     if ( !Wifi_InitDefault( INIT_ONLY | WIFI_ATTEMPT_DSI_MODE ) )
     {
         printf( "\x1b[31mwifi: init failed\x1b[39m\n" );
-        s_state = STATE_FAILED;
         SetTag( "wifi failed" );
         return;
     }
-    int aps = Wifi_GetData( WIFIGETDATA_NUMWFCAPS, 0, NULL );
+    int aps = SavedAPs();
     printf( "wifi: %s mode, %d saved access point%s\n",
             isDSiMode() ? "DSi" : "DS", aps, aps == 1 ? "" : "s" );
-    if ( aps > 0 )
-    {
-        Wifi_AutoConnect();
-        s_state = STATE_SAVED;
-        SetTag( "wifi ..." );
-    }
-    else
-        StartScan();
+    s_lastPoll = NDS_GetMicroseconds();
+    Connect();
 }
 
 void nds_NetPoll( void )
 {
+    // loading can stop the game for seconds: that doesn't count as waiting
+    unsigned long long now = NDS_GetMicroseconds();
+    if ( now - s_lastPoll > 500000 )
+        s_until += now - s_lastPoll;
+    s_lastPoll = now;
+
     switch ( s_state )
     {
     case STATE_SCANNING:
@@ -176,6 +220,10 @@ void nds_NetPoll( void )
     case STATE_CONNECTED:
         PollConnection();
         break;
+    case STATE_PAUSE:
+        if ( now > s_until )
+            Connect();
+        break;
     default:
         break;
     }
@@ -183,7 +231,15 @@ void nds_NetPoll( void )
 
 bool nds_NetConnected( void )
 {
-    return s_state == STATE_CONNECTED && Wifi_AssocStatus() == ASSOCSTATUS_ASSOCIATED;
+    return s_state == STATE_CONNECTED && WifiData->curMode == WIFIMODE_CONNECTED;
+}
+
+void nds_NetHurry( void )
+{
+    // (not below a second: see Pause)
+    s_failures = 0;
+    if ( s_state == STATE_PAUSE && s_until > In( 1 ) )
+        s_until = In( 1 );
 }
 
 char const * nds_NetTag( void )

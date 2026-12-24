@@ -30,6 +30,7 @@ INCLUDEDIRS	:= $(DSPORT)/include $(DSPORT)/include/compat $(ROOT)/src/thirdparty
 		   $(DEPS)/libxml2-arm9/include/libxml2 \
 		   $(DEPS)/protobuf-3.21.12/src \
 		   $(DEPS)/boost-include \
+		   $(DEPS)/dswifi-src/source \
 		   $(ROOT)/build-host/src $(ROOT)/src
 
 # game headers are included with "" from their own directories

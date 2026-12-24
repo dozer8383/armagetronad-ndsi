@@ -18,6 +18,9 @@ in detail").
   local games against AIs, both-screen HUD, Wi-Fi, the internet server list,
   and **joining and playing on real internet servers**. The user has played
   online with it.
+- **Server list didn't load on the console** (reported 2026-12-24): fixed as far as
+  it can be reproduced in melonDS; **not confirmed on the console**. Without a
+  Wi-Fi connection the port never tried again (section 6, "Wi-Fi").
 - **Main open problem: performance, online play first** (the user's priority
   since 2026-12-21). Target: a stable 30 fps (33 ms per frame), also when many
   cycles converge; 60 would be nice. Last measured on the console: 23.0 fps on
@@ -284,6 +287,28 @@ Wi-Fi (`nds_net.cpp`):
 - DSi mode, `INIT_ONLY | WIFI_ATTEMPT_DSI_MODE`, then `Wifi_AutoConnect` to
   the APs saved in the console's settings.
 - Falls back to scanning for melonAP; state shows on the status row.
+- **Never gives up** (since 2026-12-24): a failed attempt, 20 s without an IP
+  address, or a lost link lead to a pause (1, 2, 4, 8, then 15 s) and a new
+  attempt, also during a game. The log says which of them it was.
+  - Before, two failed attempts were final until the next start, an access point
+    that wasn't found or a DHCP server that didn't answer was waited for forever,
+    and a lost link wasn't noticed: dswifi's `Wifi_AssocStatus()` goes on saying
+    "associated". The port now looks at `WifiData->curMode` (private header, from
+    deps/dswifi-src/source).
+  - The pause (`Wifi_DisconnectAP`) is needed: dswifi's ARM7 side stays in its error
+    state as long as a connection is requested.
+- `sg_NDSWaitForWifi` (gServerBrowser.cpp): the server browser and joining wait up to
+  45 s for the connection (abort with a key), then say "No Wi-Fi connection". Before,
+  every host name failed to resolve: ~20 s of blank screen, then "Master servers do
+  not answer" and an empty browser.
+- Reproduced in melonDS with throwaway hooks in nds_net.cpp. Lost link
+  (`WifiData->reqMode = WIFIMODE_NORMAL` once connected) and two failed attempts
+  (`Wifi_DisconnectAP()` at the DHCP step): no servers before, 146 after. Attempts that
+  always fail: the message, then back to the menu. Link lost during a game against
+  onlinebench.sh's server: back after a few seconds, still in the game.
+- Which of the cases the user's console had is unknown. The "wifi:" lines on the
+  bottom screen tell; ask for them if the list still doesn't load. With "wifi:
+  connected" there, the cause is something else (DNS, UDP to port 4533).
 - On real hardware the user must set up Wi-Fi in DSi System Settings. An
   in-game AP picker with a WPA2 key entry is a possible later task.
 
@@ -347,7 +372,8 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
-0. **Have the user play the fixed build on the console**, best 15 minutes or more on
+0. **First check on the console that the server list loads** (section 6, "Wi-Fi").
+   Then **have the user play the fixed build**, best 15 minutes or more on
    one deathmatch server with `NDS_PROFILE_LOG 1`, then look at the free heap of
    each session (`profstat.py`). It falls during a round and should be back at ~8.5 MB after
    each one. If the game still ends by itself, the bottom screen now says why. If it
@@ -780,6 +806,8 @@ values):
 ## 10. Recent history (newest first)
 
 ```
+(this)  Wi-Fi reconnects, server browser and joining wait for it
+ddbb5a0 crash to the DSi menu: out of memory, two leaks
 cf1c706 cheaper cycle steps: fewer grid moves, no allocations, integer comparisons
 55ba013 out of memory in long rounds: clean up by time, shared palettes
 c936353 wall boxes: rays skip far away walls outside of the grid, fewer face checks

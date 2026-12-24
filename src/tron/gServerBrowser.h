@@ -46,4 +46,10 @@ public:
     static int lowPort, highPort;
 };
 
+#ifdef __NDS__
+//! waits until the Wi-Fi is connected. False (after a message to the player) if it
+//! doesn't work out or the player aborts.
+bool sg_NDSWaitForWifi();
+#endif
+
 #endif

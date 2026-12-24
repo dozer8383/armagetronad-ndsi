@@ -49,6 +49,48 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tDirectories.h"
 #include "tConfiguration.h"
 
+#ifdef __NDS__
+#include "nds_net.h"
+
+bool sg_NDSWaitForWifi()
+{
+    if ( nds_NetConnected() )
+        return true;
+
+    // The connection is made in the background (and made again when it gets lost).
+    // Without it, every host name fails to resolve, and each master server costs 5 s.
+    bool newline = sr_con.autoDisplayAtNewline, fullscreen = sr_con.fullscreen, text = sr_textOut;
+    sr_con.autoDisplayAtNewline = true;
+    sr_con.fullscreen = true;
+    sr_textOut = true;
+    rSysDep::SwapGL();
+    rSysDep::ClearGL();
+    con << "Waiting for the Wi-Fi connection...\n";
+
+    nds_NetHurry();
+    bool aborted = false;
+    double end = tSysTimeFloat() + 45;
+    while ( !nds_NetConnected() && !aborted && tSysTimeFloat() < end )
+    {
+        tAdvanceFrame( 10000 );
+        nds_NetPoll();
+        aborted = tConsole::Idle( true );
+    }
+    bool connected = nds_NetConnected();
+
+    sr_con.autoDisplayAtNewline = newline;
+    sr_con.fullscreen = fullscreen;
+    sr_textOut = text;
+
+    if ( !connected && !aborted )
+        tConsole::Message( "No Wi-Fi connection",
+                           "The bottom screen says what went wrong. The game goes on trying in the "
+                           "background.\n\nAccess points are set up in the console's System Settings, "
+                           "under Internet. WPA2 needs one of the advanced connections (4 to 6).", 60 );
+    return connected;
+}
+#endif
+
 int gServerBrowser::lowPort  = 4534;
 
 int gServerBrowser::highPort = 4540;
@@ -229,6 +271,11 @@ nServerInfoBase * gServerBrowser::CurrentMaster()
 
 void gServerBrowser::BrowseSpecialMaster( nServerInfoBase * master, char const * prefix )
 {
+#ifdef __NDS__
+    if ( !sg_NDSWaitForWifi() )
+        return;
+#endif
+
     sg_currentMaster = master;
 
     sg_RequestLANcontinuously = false;

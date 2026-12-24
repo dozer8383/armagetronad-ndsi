@@ -9,7 +9,8 @@ extern "C" {
 #endif
 
 /* Starts DSWiFi (DSi mode when available) and connects in the background
- * to the access points saved in the console's settings. */
+ * to the access points saved in the console's settings. Tries again after
+ * failures and when the connection is lost. */
 void nds_NetInit( void );
 
 /* Follows the connection; call once per frame. Logs state changes. */
@@ -17,6 +18,9 @@ void nds_NetPoll( void );
 
 /* Connected with an IP address. */
 bool nds_NetConnected( void );
+
+/* Somebody is waiting for the connection: ends a long pause between attempts. */
+void nds_NetHurry( void );
 
 /* Short state for the status row ("wifi ok", "wifi ...", ...). */
 char const * nds_NetTag( void );
