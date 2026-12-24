@@ -1315,9 +1315,11 @@ void nMessageCache::AddMessage( nProtoBufMessageBase * message, bool incoming, b
         cache.queue_.push_back( message );
     }
 
-    // purge old messages
-    unsigned long back = sn_GetLastCachedMessageID( incoming, message->MessageID() );
-    while ( cache.queue_.size() > 0 && long( back - cache.queue_.front()->MessageID() ) > 0 )
+    // purge old messages. This needs the big IDs: the short ones start over after
+    // 65536 messages. From then on, the ones from before that looked like the newest,
+    // so nothing was ever purged again.
+    unsigned long back = sn_GetLastCachedMessageID( incoming, message->MessageIDBig() );
+    while ( cache.queue_.size() > 0 && long( back - cache.queue_.front()->MessageIDBig() ) > 0 )
     {
         cache.queue_.pop_front();
     }

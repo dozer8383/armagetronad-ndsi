@@ -3314,6 +3314,12 @@ void gCycle::Die( REAL time )
 
     gCycleMovement::Die( time );
 
+    // nobody moves the extrapolator any more, but this object stays around as long as its
+    // walls. The extrapolator would hold on to the face it's in; every face that replaces
+    // it from now on would be kept, and the grid could no longer be simplified there.
+    extrapolator_ = NULL;
+    resimulate_ = false;
+
     // reset smoothing
     correctPosSmooth = eCoord();
     TransferPositionCorrectionToDistanceCorrection();

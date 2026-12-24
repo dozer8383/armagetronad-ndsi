@@ -8,6 +8,10 @@ usage: profstat.py FILE [FILE...] [--all]
   --all also prints every second.
 Seconds without simulation (menus) and with loading pauses are left out of
 these; frames over 250 ms from the first gameplay on are counted separately.
+The game appends to its log, so a file from the console has several sessions,
+each starting with a line of one frame of 7-8 s (loading). They are listed with
+their free heap: read each one to its end, "low, then high again" across two of
+them is a crash and a restart, not a recovery.
 """
 import sys
 
@@ -35,6 +39,29 @@ def load(path):
         if rows and r['worst'] > 250000:
             freezes.append(r['worst'] / 1000)
     return rows, freezes
+
+
+def sessions(path):
+    """[(first line, last line, seconds, heap values)] of each run of the game"""
+    runs = []
+    for n, line in enumerate(open(path), 1):
+        w = line.split()
+        if len(w) % 2 or 'heap' not in w or w[0] != 'frames':
+            continue
+        r = {k: int(v.partition(':')[0]) for k, v in zip(w[::2], w[1::2])}
+        # loading: a single frame of seconds, before anything was simulated or received
+        if not runs or (r['frames'] == 1 and r['worst'] > 3000000 and not r['sim'] and not r['net']):
+            runs.append([n, n, 0, []])
+        runs[-1][1] = n
+        runs[-1][2] += r['period'] / 1e6
+        runs[-1][3].append(r['heap'] // 1024)
+    return runs
+
+
+def show_sessions(name, runs):
+    for i, (first, last, secs, heap) in enumerate(runs, 1):
+        print(f'{name} session {i}/{len(runs)}: lines {first}-{last}, {secs:.0f} s, free heap {heap[0]} K first, '
+              f'{min(heap)} K lowest, {heap[-1]} K last' + ('   <-- OUT OF MEMORY?' if heap[-1] < 1500 else ''))
 
 
 def show(name, rows):
@@ -80,9 +107,7 @@ def main():
         show(name, rows)
         if freezes:
             print(f'{name + " freezes":28} {len(freezes)} seconds with a frame over 250 ms, longest {max(freezes):.0f} ms')
-        if rows and 'heap' in rows[0]:
-            heap = [r['heap'] // 1024 for r in rows]
-            print(f'{name + " free heap":28} {heap[0]} K first, {heap[-1]} K last, {min(heap)} K lowest')
+        show_sessions(name, sessions(path))
         busiest = sorted(rows, key=lambda r: -r['ms'])[:max(1, len(rows) // 4)]
         show_parts(rows)
         show(name + ' busiest 1/4', busiest)

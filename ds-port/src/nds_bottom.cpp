@@ -21,6 +21,7 @@ uint8_t s_fb[SH][SW] __attribute__(( aligned( 4 ) ));
 bool    s_dirty[SH];
 bool    s_ready = false;
 unsigned long long s_lastFrameUs = 0; // last nds_BottomFrame call
+bool    s_noMoreFrames = false; // see nds_BottomNoMoreFrames
 u16 *   s_vram = 0;
 
 // log: the lower part of the screen
@@ -258,8 +259,14 @@ void nds_LogWrite( char const * text, size_t len )
     // While the game swaps frames, the swap flushes (once per frame; the log
     // is redrawn as a whole, and printf hands text over in pieces). Without
     // frames (startup, loading, the crash report) show it right away.
-    if ( NDS_GetMicroseconds() - s_lastFrameUs > 200000 )
+    if ( s_noMoreFrames || NDS_GetMicroseconds() - s_lastFrameUs > 200000 )
         nds_BottomFlush();
+}
+
+void nds_BottomNoMoreFrames( void )
+{
+    s_noMoreFrames = true;
+    nds_BottomFlush();
 }
 
 void nds_BottomFrame( void )

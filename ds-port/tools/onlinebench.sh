@@ -12,6 +12,9 @@
 # CLIENT='A 1;B 2' settings on the DS (e.g. CLIENT='SPARKS 0').
 # TURNS=N first makes the player turn left and right N times, once a second
 # (turns are acknowledged by the server, driving straight sends nothing).
+# MSGID=61000 starts the server's message counter there instead of at 1. On a real
+# server that has been up for a while it passes 65536 in every longer game; here
+# it would take half an hour.
 # The server binary comes from replaytest.sh (run its "base" once). SERVER=dm: a
 # deathmatch where everybody comes back 0.5 s after dying, so that rounds go on
 # until LIMIT_TIME; made by "onlinebench.sh build-dm".
@@ -48,7 +51,24 @@ ${p}LIMIT_SCORE 100000
 ${p}LIMIT_TIME 1000"; done)
 $(echo "$EXTRA" | tr ';' '\n')
 E
-"$WORK/bin/${SERVER:-base}" --datadir "$DATA/data" --configdir "$DATA/config" --userconfigdir "$D/cfg" \
+BIN=$WORK/bin/${SERVER:-base}
+if [ -n "$MSGID" ]; then
+    # (the server only finds its data from a directory called bin)
+    mkdir -p "$D/bin"
+    python3 - "$BIN" "$D/bin/server" "$MSGID" <<'E'
+import struct, subprocess, sys
+src, dst, start = sys.argv[1:]
+sym = [l.split() for l in subprocess.check_output(['nm', src], text=True).splitlines() if l.endswith(' D current_id')]
+sec = [l.split() for l in subprocess.check_output(['objdump', '-h', src], text=True).splitlines() if l.split()[1:2] == ['.data']][0]
+off = int(sym[0][0], 16) - int(sec[3], 16) + int(sec[5], 16)
+b = bytearray(open(src, 'rb').read())
+assert struct.unpack_from('<Q', b, off)[0] == 1, 'current_id not found'
+struct.pack_into('<Q', b, off, int(start))
+open(dst, 'wb').write(b)
+E
+    chmod +x "$D/bin/server"; BIN=$D/bin/server
+fi
+"$BIN" --datadir "$DATA/data" --configdir "$DATA/config" --userconfigdir "$D/cfg" \
     --userdatadir "$D/data" --vardir "$D/var" --resourcedir "$WORK/src/build/b/resource" \
     > "$D/server.log" 2>&1 < /dev/null &
 PIDS=$!

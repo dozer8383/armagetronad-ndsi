@@ -44,6 +44,9 @@ int  nds_BottomText( int x, int y, uint8_t color, char const * utf8 ); /* return
 int  nds_BottomTextWidth( char const * utf8 );
 void nds_BottomSetColor( uint8_t index, uint16_t rgb15 );
 void nds_BottomFlush( void );
+
+/* The game won't swap frames any more: show what's written to the log right away. */
+void nds_BottomNoMoreFrames( void );
 /* Once per frame (the swap): flushes, and lets log output wait for it. */
 void nds_BottomFrame( void );
 

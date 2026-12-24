@@ -32,14 +32,6 @@ size_t FreeHeap()
     return ( limit > end ? (size_t)( limit - end ) : 0 ) + mi.fordblks;
 }
 
-// keep the last messages on screen instead of returning to the loader
-void HaltOnExit()
-{
-    nds_Checkpoint( "EXIT" );
-    while ( true )
-        swiWaitForVBlank();
-}
-
 // uncaught exceptions (and abort through std::terminate): say what, then halt
 void Terminate()
 {
@@ -62,6 +54,7 @@ void Terminate()
     catch ( ... )
     {
     }
+    nds_ShowLog();
     printf( "\nterminate: %s\n", what );
     nds_Checkpoint( "TERMINATE" );
     while ( true )
@@ -69,6 +62,18 @@ void Terminate()
 }
 
 } // namespace
+
+// libnds calls this for every exit with an error, abort() included, right before it
+// resets the console into the DSi menu. Keep the last messages on screen instead.
+// (Not with atexit: its 32 slots are full of static destructors before main starts.)
+extern "C" void systemErrorExit( int rc )
+{
+    nds_ShowLog();
+    printf( "\n\x1b[31m*** EXIT, code %d ***\x1b[39m\n", rc );
+    nds_Checkpoint( "EXIT" );
+    while ( true )
+        swiWaitForVBlank();
+}
 
 void nds_Startup( void )
 {
@@ -81,7 +86,6 @@ void nds_Startup( void )
 
     nds_InstallCrashHandler(); // libnds' handler can't run in DSi mode
     NDS_GetMicroseconds(); // starts the clock
-    atexit( HaltOnExit );
     std::set_terminate( Terminate );
 
     bool nitro = nitroFSInit( NULL );
@@ -140,8 +144,9 @@ extern "C" const char * nds_UserDir( void )
 
 void nds_ShowLog( void )
 {
-    // crash report: it goes into the log like everything else (the lines
-    // just before the crash usually explain it)
+    // for the last words of a crash: they go into the log like everything else
+    // (the lines just before usually explain it), but no frame will show them
+    nds_BottomNoMoreFrames();
 }
 
 void nds_Status( char const * text )
