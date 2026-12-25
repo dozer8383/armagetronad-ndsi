@@ -343,6 +343,26 @@ Online Multiplayer hangs (2026-12-24, second part):
   counts. And after 20 s without a frame the watchdog (nds_crash.cpp) writes there and on
   the bottom screen where the main thread is; symbolize with addr2line and the .elf of
   exactly that ROM. Tested with an endless loop.
+- **Console, 66c676a (evening of 2026-12-24): no hang, no text glitches, but no list.**
+  `online.txt`: Wi-Fi connects, DHCP works, then all five lookups fail; the master servers were
+  never contacted. The number of packets sent fits one ARP request that was answered and DNS
+  queries that weren't. Online last worked on the console by 12-23, 18:14. **Cause still open.**
+  - Not lwIP or dswifi's ARM9 side overloaded by multicast: the user's network carries
+    ~60 mDNS packets per second on the Wi-Fi (Home Assistant asks for jackm.local without
+    end, clawdbot-gateway on the PC answers). melonDS with the same (`MELON_FLOOD=60:300`,
+    ds-probe/melonds-flood.patch), even twice that: every lookup answered. The real Wi-Fi
+    chip or the access point could still have trouble with it.
+  - Not an IPv6 DNS server from DHCPv6: there is no IPv6 router in that network.
+  - Not checked: the router blocking the console (parental control), an address conflict.
+- Since then lookups don't use lwIP's getaddrinfo any more (`Ask`, nds_net.cpp): the router's
+  DNS server, after 1 s also 1.1.1.1 and 8.8.8.8; then the masters' addresses of 2026-12-24
+  (`KnownAddress`). If only lookups fail, names are skipped for 2 minutes. Tested in melonDS with
+  the flood: router's DNS dead, all DNS dead, dead link; the list loads in all of them.
+- `online.txt` now has the IP, router and DNS addresses, and in each line what arrived: "got"
+  = addressed to the console, of these arp and dns; "conflict" = somebody else has our IP.
+  How to read it: arp but no dns, and the login by address works: only DNS is blocked. arp,
+  and nothing else ever: the router blocks the console, or the IP conflicts. got 0: the
+  console receives nothing addressed to it (Wi-Fi chip, access point).
 - Not the cause: unfinished polygons (they lock up the real 3D hardware, not melonDS; a
   check in the emulator found none in 1500 frames), the files on the card.
 - FAT times of the console look 6 hours early on this PC: Linux takes them as UTC. The

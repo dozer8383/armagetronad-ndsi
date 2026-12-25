@@ -1,0 +1,61 @@
+diff --git a/src/DSi_NWifi.cpp b/src/DSi_NWifi.cpp
+index 27feac1..845b3a3 100644
+--- a/src/DSi_NWifi.cpp
++++ b/src/DSi_NWifi.cpp
+@@ -17,6 +17,7 @@
+ */
+ 
+ #include <string.h>
++#include <stdlib.h>
+ #include <stdio.h>
+ #include "DSi.h"
+ #include "DSi_NWifi.h"
+@@ -1466,10 +1467,47 @@ void DSi_NWifi::CheckRX()
+     if (!Mailbox[8].CanFit(2048))
+         return;
+ 
+-    int rxlen = Platform::Net_RecvPacket(LANBuffer, DSi.UserData);
++    // MELON_FLOOD=RATE:PERIOD: that many mDNS packets per second in bursts every PERIOD ms
++    // (an access point keeps multicast back for the next DTIM beacon); one packet per ms
++    static int floodRate = -1, floodPeriod = 300;
++    static u32 floodMs = 0, floodSent = 0; static double floodDue = 0; static int floodPending = 0;
++    if (floodRate < 0)
++    {
++        floodRate = 0;
++        if (const char* e = getenv("MELON_FLOOD")) sscanf(e, "%d:%d", &floodRate, &floodPeriod);
++    }
++    bool flood = false;
++    if (floodRate > 0)
++    {
++        if (++floodMs % floodPeriod == 0)
++        {
++            floodDue += floodRate * floodPeriod / 1000.0;
++            floodPending += (int)floodDue; floodDue -= (int)floodDue;
++        }
++        if (floodPending > 0) { floodPending--; flood = true; }
++    }
++
++    int rxlen;
++    if (flood)
++    {
++        int payload = (floodSent++ & 1) ? 51 : 98;
++        rxlen = 14 + 20 + 8 + payload;
++        memset(LANBuffer, 0, rxlen);
++        static const u8 head[] = { 0x01,0x00,0x5E,0x00,0x00,0xFB, 0x2C,0xCF,0x67,0x5C,0x22,0x93, 0x08,0x00,
++            0x45,0x00,0,0, 0x12,0x34,0x40,0x00, 0xFF,0x11,0,0, 192,168,0,63, 224,0,0,251, 0x14,0xE9,0x14,0xE9, 0,0, 0,0 };
++        memcpy(LANBuffer, head, sizeof(head));
++        int iplen = rxlen - 14; LANBuffer[16] = iplen >> 8; LANBuffer[17] = iplen & 0xFF;
++        int udplen = payload + 8; LANBuffer[38] = udplen >> 8; LANBuffer[39] = udplen & 0xFF;
++        u32 sum = 0; for (int i = 14; i < 34; i += 2) sum += (LANBuffer[i] << 8) | LANBuffer[i+1];
++        while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
++        sum = ~sum; LANBuffer[24] = (sum >> 8) & 0xFF; LANBuffer[25] = sum & 0xFF;
++    }
++    else
++        rxlen = Platform::Net_RecvPacket(LANBuffer, DSi.UserData);
+     while (rxlen > 0)
+     {
+         // check destination MAC
++        if (!flood)
+         if (*(u32*)&LANBuffer[0] != 0xFFFFFFFF || *(u16*)&LANBuffer[4] != 0xFFFF)
+         {
+             if (memcmp(&LANBuffer[0], &EEPROM[0x00A], 6))

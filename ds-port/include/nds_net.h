@@ -22,9 +22,10 @@ bool nds_NetConnected( void );
 /* Somebody is waiting for the connection: ends a long pause between attempts. */
 void nds_NetHurry( void );
 
-/* getaddrinfo() for IPv4 with a time limit (8 s) that ends early when the connection
- * is lost. The normal one takes 26 s per name if nobody answers. No answer at all
- * means that the connection is dead, whatever the Wi-Fi says: connects again. */
+/* getaddrinfo() for IPv4 with a time limit (6 s) that ends early when the connection is
+ * lost. Asks the router's DNS server, after a second also public ones; the master servers
+ * have a last known address for when nobody answers. If nothing at all arrives, the
+ * connection is dead, whatever the Wi-Fi says: connects again. */
 struct addrinfo;
 int nds_NetLookup( char const * host, struct addrinfo ** result );
 

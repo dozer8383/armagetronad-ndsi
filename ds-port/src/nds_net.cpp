@@ -21,11 +21,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 // dswifi's shared state, for WifiData->curMode: Wifi_AssocStatus() goes on saying
 // "associated" after the link is lost (2.0.2 and master of December 2026)
 #include "common/wifi_shared.h"
 extern "C" volatile Wifi_MainStruct * WifiData;
+// our dswifi: received packets, multicast, broadcast, to us; of these ARP, DNS; address conflicts
+extern "C" volatile u32 dswifi_rx_kinds[6];
 
 unsigned long long NDS_GetMicroseconds( void );
 
@@ -51,8 +56,8 @@ char  s_tag[24] = "wifi off";
 
 const unsigned ATTEMPT_SECONDS = 20; // from the start of the search to the IP address
 const unsigned SCAN_SECONDS = 4;     // look for melonAP that long
-const unsigned LOOKUP_SECONDS = 8;       // for a host name
-const unsigned LOOKUP_SECONDS_LATER = 3; // when others were answered (lwIP asks again after 1 and 2 s)
+const unsigned LOOKUP_SECONDS = 6;       // for a host name
+const unsigned LOOKUP_SECONDS_LATER = 3; // when others were answered
 const unsigned MAX_PAUSE = 15;       // seconds between attempts: 1, 2, 4, 8, 15, 15, ...
 char const EMULATOR_AP[] = "melonAP";
 
@@ -66,14 +71,14 @@ void SetTag( char const * tag )
     snprintf( s_tag, sizeof( s_tag ), "%s", tag );
 }
 
-void PrintIP()
+char const * IP( in_addr a )
 {
-    struct in_addr gateway, mask, dns1, dns2;
-    struct in_addr ip = Wifi_GetIPInfo( &gateway, &mask, &dns1, &dns2 );
-    unsigned char const * b = (unsigned char const *)&ip.s_addr;
-    unsigned char const * d = (unsigned char const *)&dns1.s_addr;
-    printf( "\x1b[32mwifi: connected\x1b[39m, IP %u.%u.%u.%u, DNS %u.%u.%u.%u\n",
-            b[0], b[1], b[2], b[3], d[0], d[1], d[2], d[3] );
+    static char text[4][16];
+    static int next = 0;
+    next = ( next + 1 ) % 4;
+    unsigned char const * b = (unsigned char const *)&a.s_addr;
+    snprintf( text[next], sizeof( text[next] ), "%u.%u.%u.%u", b[0], b[1], b[2], b[3] );
+    return text[next];
 }
 
 void StartScan()
@@ -91,6 +96,8 @@ int SavedAPs()
 bool s_notesToFile = false;
 bool s_lookupsWork = false;   // host names: somebody answered since the last connection
 int  s_lookupsUnanswered = 0; // in a row
+bool s_deadBefore = false;    // already reconnected because nothing at all arrived
+unsigned long long s_noLookupsUntil = 0; // the link works, but nobody answers lookups
 
 void Connect()
 {
@@ -188,9 +195,14 @@ void PollConnection()
         s_failures = 0;
         s_lookupsWork = false;
         s_lookupsUnanswered = 0;
+        s_noLookupsUntil = 0;
         SetTag( "wifi ok" );
-        PrintIP();
-        nds_NetNote( "wifi: connected" );
+        {
+            in_addr gateway, mask, dns1, dns2;
+            in_addr const ip = Wifi_GetIPInfo( &gateway, &mask, &dns1, &dns2 );
+            nds_NetNote( "wifi: connected, IP %s router %s DNS %s %s", IP( ip ), IP( gateway ), IP( dns1 ),
+                         dns2.s_addr == INADDR_NONE || !dns2.s_addr ? "" : IP( dns2 ) );
+        }
         break;
     default:
         break;
@@ -198,14 +210,6 @@ void PollConnection()
 }
 
 // ---- host names ----
-
-struct Lookup
-{
-    char host[128];
-    addrinfo * result;
-    int error;
-    volatile bool done, abandoned; // changed with interrupts off
-};
 
 // The server list has dozens of entries, but only about 15 different names.
 struct CachedName
@@ -218,38 +222,164 @@ struct CachedName
 CachedName s_names[32];
 int s_nextName = 0;
 
-void Remember( char const * host, addrinfo const * result )
+void Remember( char const * host, in_addr const * address )
 {
     if ( strlen( host ) >= sizeof( CachedName::host ) )
         return;
     CachedName & n = s_names[s_nextName];
     s_nextName = ( s_nextName + 1 ) % ( sizeof( s_names ) / sizeof( s_names[0] ) );
     strcpy( n.host, host );
-    n.found = result != 0;
-    if ( result )
-        n.address = reinterpret_cast< sockaddr_in const * >( result->ai_addr )->sin_addr;
-    n.until = In( result ? 600 : 120 );
+    n.found = address != 0;
+    if ( address )
+        n.address = *address;
+    n.until = In( address ? 600 : 120 );
 }
 
-int LookupThread( void * arg )
-{
-    Lookup * l = static_cast< Lookup * >( arg );
-    addrinfo hints;
-    memset( &hints, 0, sizeof( hints ) );
-    hints.ai_family = AF_INET;
-    l->error = getaddrinfo( l->host, NULL, &hints, &l->result );
+// DNS, done here and not by lwIP's getaddrinfo(): that one only knows the server the
+// router names, and says nothing about what goes wrong. The router's answer counts if it
+// comes within a second; then public servers are asked, too.
+const int MAX_DNS = 5;
 
-    int old = enterCriticalSection();
-    bool abandoned = l->abandoned;
-    l->done = true;
-    leaveCriticalSection( old );
-    if ( abandoned )
+int DnsServers( in_addr * servers )
+{
+    in_addr gateway, mask, all[MAX_DNS];
+    Wifi_GetIPInfo( &gateway, &mask, &all[0], &all[1] );
+    all[2] = gateway;
+    all[3].s_addr = inet_addr( "1.1.1.1" );
+    all[4].s_addr = inet_addr( "8.8.8.8" );
+    int n = 0;
+    for ( in_addr const & a : all )
     {
-        // nobody waits any more
-        if ( !l->error && l->result )
-            freeaddrinfo( l->result );
-        free( l );
+        bool known = !a.s_addr || a.s_addr == INADDR_NONE;
+        for ( int i = 0; i < n; ++i )
+            known = known || servers[i].s_addr == a.s_addr;
+        if ( !known )
+            servers[n++] = a;
     }
+    return n;
+}
+
+int MakeQuery( u8 * p, char const * host, u16 id ) // p: strlen( host ) + 18 bytes
+{
+    u8 const head[12] = { u8( id >> 8 ), u8( id ), 1, 0, 0, 1 }; // recursion, one question
+    memcpy( p, head, 12 );
+    int n = 12;
+    while ( *host )
+    {
+        int const length = strcspn( host, "." );
+        if ( length == 0 || length > 63 )
+            return 0;
+        p[n++] = length;
+        memcpy( p + n, host, length );
+        n += length;
+        host += length;
+        if ( *host == '.' )
+            ++host;
+    }
+    u8 const tail[5] = { 0, 0, 1, 0, 1 }; // type A, internet
+    memcpy( p + n, tail, 5 );
+    return n + 5;
+}
+
+// 1: address found, 0: there is none, -1: not an answer to the question, or the server failed
+int ReadReply( u8 const * p, int size, u8 const * query, int querySize, in_addr & address )
+{
+    if ( size < querySize || memcmp( p, query, 2 ) || !( p[2] & 0x80 ) || p[4] || p[5] != 1 ||
+         strncasecmp( (char const *)p + 12, (char const *)query + 12, querySize - 12 - 5 ) )
+        return -1;
+    int const code = p[3] & 15;
+    if ( code == 3 )
+        return 0;
+    if ( code )
+        return -1;
+    int n = querySize;
+    for ( int answers = p[6] << 8 | p[7]; answers > 0; --answers )
+    {
+        while ( n < size && p[n] && p[n] < 0xc0 )
+            n += p[n] + 1;
+        if ( n >= size )
+            return -1;
+        n += p[n] ? 2 : 1;
+        if ( n + 10 > size )
+            return -1;
+        int const type = p[n] << 8 | p[n + 1], length = p[n + 8] << 8 | p[n + 9];
+        n += 10;
+        if ( n + length > size )
+            return -1;
+        if ( type == 1 && length == 4 )
+        {
+            memcpy( &address.s_addr, p + n, 4 );
+            return 1;
+        }
+        n += length;
+    }
+    return 0;
+}
+
+// The same as ReadReply; the server that answered
+int Ask( char const * host, unsigned seconds, in_addr & address, in_addr & by )
+{
+    int const s = socket( AF_INET, SOCK_DGRAM, 0 );
+    if ( s < 0 )
+        return -1;
+    int yes = 1;
+    ioctl( s, FIONBIO, &yes );
+
+    in_addr servers[MAX_DNS];
+    int const count = DnsServers( servers );
+    static u16 id = u16( NDS_GetMicroseconds() );
+    id = id * 25173 + 13849;
+    u8 query[160];
+    int const querySize = MakeQuery( query, host, id );
+    unsigned long long const start = NDS_GetMicroseconds();
+    static unsigned const times[] = { 0, 1, 2, 4, 1000 }; // seconds
+    int sent = 0, ret = -1;
+    while ( ret < 0 && querySize && nds_NetConnected() && NDS_GetMicroseconds() < start + seconds * 1000000ull )
+    {
+        if ( NDS_GetMicroseconds() >= start + times[sent] * 1000000ull )
+        {
+            for ( int i = 0; i < ( sent ? count : 1 ); ++i )
+            {
+                sockaddr_in to;
+                memset( &to, 0, sizeof( to ) );
+                to.sin_family = AF_INET;
+                to.sin_port = htons( 53 );
+                to.sin_addr = servers[i];
+                sendto( s, query, querySize, 0, (sockaddr *)&to, sizeof( to ) );
+            }
+            ++sent;
+        }
+        cothread_yield_irq( IRQ_VBLANK );
+        nds_NetPoll();
+
+        u8 reply[512];
+        sockaddr_in from;
+        socklen_t length = sizeof( from );
+        int size;
+        while ( ret < 0 && ( size = recvfrom( s, reply, sizeof( reply ), 0, (sockaddr *)&from, &length ) ) > 0 )
+        {
+            for ( int i = 0; i < count; ++i )
+                if ( from.sin_port == htons( 53 ) && from.sin_addr.s_addr == servers[i].s_addr )
+                    ret = ReadReply( reply, size, query, querySize, address );
+            by = from.sin_addr;
+            if ( ret < 0 )
+                nds_NetNote( "DNS %s refuses, code %d", IP( by ), size > 3 ? reply[3] & 15 : -1 );
+            length = sizeof( from );
+        }
+    }
+    close( s );
+    return ret;
+}
+
+// The master servers' addresses of 2026-12-24, for when nobody answers name lookups.
+char const * KnownAddress( char const * host )
+{
+    static char const * const known[][2] = {
+        { "master1.armagetronad.org", "168.235.65.134" }, { "master2.armagetronad.org", "51.38.83.217" },
+        { "master3.armagetronad.net", "139.162.192.121" }, { "master4.armagetronad.net", "95.111.241.79" } };
+    for ( auto const & k : known )
+        if ( !strcmp( host, k[0] ) )
+            return k[1];
     return 0;
 }
 
@@ -257,10 +387,9 @@ int LookupThread( void * arg )
 
 extern "C" {
 
-
 void nds_NetNote( char const * format, ... )
 {
-    char text[160];
+    char text[200];
     va_list args;
     va_start( args, format );
     vsnprintf( text, sizeof( text ), format, args );
@@ -274,11 +403,11 @@ void nds_NetNote( char const * format, ... )
     // (closed each time: the next line may never come)
     if ( FILE * f = fopen( path, "a" ) )
     {
-        fprintf( f, "%u.%03u wifi %d/%d received %u sent %u | %s\n", ms / 1000, ms % 1000,
-                 WifiData ? WifiData->curMode : -1, int( s_state ),
-                 // (dswifi 2.0.2 counts what it receives in DSi mode as sent)
-                 WifiData ? unsigned( WifiData->stats[WSTAT_TXPACKETS] ) : 0,
-                 WifiData ? unsigned( WifiData->stats[WSTAT_TXQUEUEDPACKETS] ) : 0, text );
+        volatile u32 const * k = dswifi_rx_kinds;
+        fprintf( f, "%u.%03u wifi %d/%d sent %u, got %lu (arp %lu dns %lu) broad %lu multi %lu lost %u conflict %lu | %s\n",
+                 ms / 1000, ms % 1000, WifiData ? WifiData->curMode : -1, int( s_state ),
+                 WifiData ? unsigned( WifiData->stats[WSTAT_TXQUEUEDPACKETS] ) : 0, k[2], k[3], k[4], k[1], k[0],
+                 WifiData ? unsigned( WifiData->stats[WSTAT_RXQUEUEDLOST] ) : 0, k[5], text );
         fclose( f );
     }
 }
@@ -306,32 +435,17 @@ int nds_NetLookup( char const * host, addrinfo ** result )
         if ( n.until > start && !strcmp( n.host, host ) )
             return n.found ? getaddrinfo( inet_ntoa( n.address ), NULL, &hints, result ) : EAI_FAIL;
 
-    if ( !nds_NetConnected() || strlen( host ) >= sizeof( Lookup::host ) )
+    if ( !nds_NetConnected() || strlen( host ) > 128 )
         return EAI_FAIL;
-    Lookup * l = static_cast< Lookup * >( calloc( 1, sizeof( Lookup ) ) );
-    if ( !l )
-        return EAI_FAIL;
-    strcpy( l->host, host );
+    char const * const known = KnownAddress( host );
+    if ( start < s_noLookupsUntil )
+        return known ? getaddrinfo( known, NULL, &hints, result ) : EAI_FAIL;
     nds_NetNote( "looking up %s", host );
-    unsigned long long const end = In( s_lookupsWork ? LOOKUP_SECONDS_LATER : LOOKUP_SECONDS );
-    unsigned const received = WifiData->stats[WSTAT_TXPACKETS]; // (see nds_NetNote)
-    if ( cothread_create( LookupThread, l, 8 * 1024, COTHREAD_DETACHED ) == -1 )
-    {
-        free( l );
-        return EAI_FAIL;
-    }
-    while ( !l->done && NDS_GetMicroseconds() < end && nds_NetConnected() )
-    {
-        cothread_yield_irq( IRQ_VBLANK );
-        nds_NetPoll();
-    }
-
-    int old = enterCriticalSection();
-    bool const done = l->done;
-    l->abandoned = !done;
-    leaveCriticalSection( old );
+    u32 const gotBefore = dswifi_rx_kinds[2];
+    in_addr address, by;
+    int const ret = Ask( host, s_lookupsWork ? LOOKUP_SECONDS_LATER : LOOKUP_SECONDS, address, by );
     unsigned const ms = unsigned( ( NDS_GetMicroseconds() - start ) / 1000 );
-    if ( !done )
+    if ( ret < 0 )
     {
         if ( !nds_NetConnected() )
         {
@@ -339,27 +453,34 @@ int nds_NetLookup( char const * host, addrinfo ** result )
             return EAI_FAIL;
         }
         nds_NetNote( "no answer for %s after %u ms", host, ms );
-        // It can also be the name: there are servers with outdated ones in the list. The
-        // connection is to blame if it never worked and nothing at all arrived, or if it
-        // happens twice in a row.
-        ++s_lookupsUnanswered;
-        if ( s_lookupsUnanswered < 2 && ( s_lookupsWork || WifiData->stats[WSTAT_TXPACKETS] != received ) )
+        // It can be the name: there are servers with outdated ones in the list. Or the
+        // connection, if it never answered or doesn't twice in a row, and nothing at all
+        // arrived. If a new connection didn't help either, or other things arrive, it's
+        // only the lookups: do without them for a while.
+        if ( s_lookupsWork && ++s_lookupsUnanswered < 2 )
             Remember( host, 0 );
-        else
+        else if ( dswifi_rx_kinds[2] == gotBefore && !s_deadBefore )
         {
             nds_NetNote( "wifi: connection seems dead, reconnecting" );
+            s_deadBefore = true;
             Pause( "wifi lost" );
+            return EAI_FAIL;
+        }
+        else
+            s_noLookupsUntil = In( 120 );
+        if ( known )
+        {
+            nds_NetNote( "trying its last known address, %s", known );
+            return getaddrinfo( known, NULL, &hints, result );
         }
         return EAI_FAIL;
     }
-    int const error = l->error;
-    *result = l->result;
-    free( l );
     s_lookupsWork = true;
     s_lookupsUnanswered = 0;
-    Remember( host, error ? 0 : *result );
-    nds_NetNote( "%s: %s after %u ms", host, error ? "not found" : "found", ms );
-    return error;
+    s_deadBefore = false;
+    Remember( host, ret ? &address : 0 );
+    nds_NetNote( "%s: %s after %u ms, DNS %s", host, ret ? IP( address ) : "not found", ms, IP( by ) );
+    return ret ? getaddrinfo( IP( address ), NULL, &hints, result ) : EAI_FAIL;
 }
 
 void nds_NetInit( void )

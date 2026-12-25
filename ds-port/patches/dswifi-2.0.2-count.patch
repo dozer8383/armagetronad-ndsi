@@ -1,0 +1,47 @@
+diff --git a/source/arm9/lwip/rx_tx.c b/source/arm9/lwip/rx_tx.c
+index de7d413..a13a84c 100644
+--- a/source/arm9/lwip/rx_tx.c
++++ b/source/arm9/lwip/rx_tx.c
+@@ -313,6 +313,33 @@ static void Wifi_NTR_SendPacketToLwip(u8 *packet, size_t size)
+     dswifi_send_data_to_lwip(lwip_buffer, lwip_buffer_size);
+ }
+ 
++// What arrives in DSi mode: 0 multicast, 1 broadcast, 2 addressed to us, and of the
++// latter 3 ARP, 4 from a DNS server; 5 ARP from somebody else who has our IP address
++volatile u32 dswifi_rx_kinds[6];
++
++TWL_CODE static void Wifi_CountRxPacket(const EthernetFrameHeader *eth, const u8 *data, size_t size)
++{
++    const u8 *dst = (const u8 *)eth->dest_mac;
++    const bool to_us = !(dst[0] & 1);
++    dswifi_rx_kinds[to_us ? 2 : dst[0] == 0xFF ? 1 : 0]++;
++
++    if (eth->ether_type == 0x0608) // ARP, big endian
++    {
++        if (to_us)
++            dswifi_rx_kinds[3]++;
++        const u32 ip = wifi_get_ip();
++        if (size >= 28 && ip != 0 && !memcmp(data + 14, &ip, 4)
++            && memcmp(data + 8, (const void *)&WifiData->MacAddr[0], 6))
++            dswifi_rx_kinds[5]++;
++    }
++    else if (to_us && eth->ether_type == 0x0008 && size >= 28 && data[9] == 17) // UDP
++    {
++        const u8 *udp = data + (data[0] & 15) * 4;
++        if (udp[0] == 0 && udp[1] == 53)
++            dswifi_rx_kinds[4]++;
++    }
++}
++
+ TWL_CODE static void Wifi_TWL_SendPacketToLwip(u8 *packet, size_t size)
+ {
+     // Build Ethernet header from MBOX header
+@@ -323,6 +350,8 @@ TWL_CODE static void Wifi_TWL_SendPacketToLwip(u8 *packet, size_t size)
+     memcpy(&eth_hdr.dest_mac[0], mbox_hdr->dst_mac, 6);
+     memcpy(&eth_hdr.src_mac[0], mbox_hdr->src_mac, 6);
+     eth_hdr.ether_type = mbox_hdr->ether_type;
++    if (size > sizeof(mbox_hdr_rx_data_packet))
++        Wifi_CountRxPacket(&eth_hdr, packet + sizeof(mbox_hdr_rx_data_packet), size - sizeof(mbox_hdr_rx_data_packet));
+ 
+     // Overwrite MBOX header with Ethernet header before sending it to lwIP
+ 

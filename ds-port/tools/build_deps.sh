@@ -112,6 +112,7 @@ build_dswifi() {
     [ -d dswifi-src ] || git clone -q --depth 1 -b v$DSWIFI_VER-blocks https://codeberg.org/blocksds/dswifi.git dswifi-src
     git -C dswifi-src checkout -q -f v$DSWIFI_VER-blocks
     git -C dswifi-src apply "$ROOT/ds-port/patches/dswifi-$DSWIFI_VER-threads.patch"
+    git -C dswifi-src apply "$ROOT/ds-port/patches/dswifi-$DSWIFI_VER-count.patch"
     make -C dswifi-src -f Makefile.arm9 ENABLE_LWIP=1 -j"$(nproc)" > dswifi-build.log 2>&1
     rm -rf dswifi && mkdir -p dswifi/lib
     cp -r dswifi-src/include dswifi/
