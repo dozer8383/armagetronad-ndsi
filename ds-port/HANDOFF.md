@@ -2,10 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of the fix for the crash to the DSi
-menu (2026-12-24) plus an **uncommitted** working-tree change (task 1, simulate
-far cycles every second frame: not benchmarked; section 7, "Simulate far cycles
-in detail").
+are out of date; this file is current as of 9c042e4 (2026-12-25): touch keyboard, far
+cycles every second frame, code in NWRAM.
 
 ## 1. The project
 
@@ -23,34 +21,26 @@ in detail").
   fixed there. **Works on the console again since 2026-12-25 (da245e1)**: the last cause was the
   user's Wi-Fi, flooded with mDNS by a service on the PC, now switched off (section 6,
   "Online Multiplayer hangs").
-- **Which ROM is on the console?** The user's test in the evening of 2026-12-24 (hang at
-  "Connecting to" master server 2, hang 6 s into a local round with one AI, short glitches in
-  the text) ran the old ROM, not the fix: the card had been unplugged when the fix was to
-  be copied. That ROM was the **unfinished speed build** (12:01, uncommitted: NWRAM code,
-  display lists in bursts, sent with stmia). So the local hang and the glitches are known from that
-  build only; settle them before it is committed. Since then the ROM shows its commit in
-  the startup log and at the start of `online.txt`; `tocard.sh` prints it too.
+- **Branches** (2026-12-25): `nds-port` has everything, the online fixes and the keyboard too.
+  `nds-speed-parts` has two speed changes that showed no gain (section 7, "Speed work of
+  2026-12-24"). The startup log, `online.txt` and `tocard.sh` name the commit of a ROM: check it
+  before believing a console test, an old ROM was once tested by mistake.
 - **Main open problem: performance, online play first** (the user's priority
   since 2026-12-21). Target: a stable 30 fps (33 ms per frame), also when many
-  cycles converge; 60 would be nice. Last measured on the console: 23.0 fps on
-  average (43.5 ms), 17.0 in the busiest quarter (e77124e, 26-minute online
-  run). Section 7 starts with the state and the next tasks.
+  cycles converge; 60 would be nice. Last measured on the console: 26.8 fps on
+  average, 23.8 in the busiest quarter (da245e1, 14 minutes online, with the limit of 30 below;
+  before the changes of 2026-12-25). Section 7 starts with the state and the next tasks.
   **The user's settings have `MAX_FPS 30`**, so the console can't show more: in 2338 seconds
   online it was never above 30.8 fps, and at the limit in 187 of them. Needs raising (FPS Limit
   in the menu, or `MAX_FPS 60` in the console) before any goal above 30 can be measured there.
 - **The crash to the DSi menu was our own: out of memory**, by two leaks, both
-  fixed (section 7, "Crash to the DSi menu, in detail"). Verified in melonDS,
-  **not on the console yet**: that's the next thing to ask the user for. Earlier
+  fixed (section 7, "Crash to the DSi menu, in detail"). Verified in melonDS
+  and **on the console** (da245e1, 2026-12-25: 13 and 5 minutes online, 11.0 MB free at the end
+  of both, never below 8.3). Earlier
   versions of this file blamed the ARM7 (BlocksDS #401). That was wrong, and no
   toolchain change is needed.
-- Task 1 (simulate far cycles every second frame) is implemented in the
-  working tree (uncommitted): build-verified (PC and DS), smoke-tested in
-  melonDS (boots, plays a local game, no crash). It was also in the ROMs of the
-  first test runs for the crash fix: 30 minutes online without a problem. Not
-  benchmarked and not committed. Section 7, "Simulate far cycles in detail".
-
-## 2. Working with this user (standing preferences)
-
+- Far cycles every second frame and code in NWRAM are in (f422290, c3fdf3e), measured in the
+  cache simulation, **not on the console yet**.
 - One small, verifiable task per turn. Then a short plain-text report: what
   changed, what was measured or verified, what's left. Suggest the next task
   and wait for "go ahead".
@@ -243,7 +233,9 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   binary from one `replaytest.sh base` run, and DM needs `onlinebench.sh build-dm`.
   `MSGID=61000` starts the server's message counter there, so that it passes 65536
   within minutes, as it does on a real server. Use it for every memory test.
-- `NDS_PROFILE_LOG 1` appends all profiler buckets to profile.txt in the user
+- `NDS_PROFILE_LOG 1` collects the lines and writes them after a pause (start of a round), in the
+  menus, or when 128 KB are full; `2` writes each second (the benchmark tools use it: they kill
+  the emulator at the end). It appends all profiler buckets to profile.txt in the user
   directory each second (also on a console), as `name microseconds:calls`.
   `profstat.py FILE...` summarises it: average, busiest quarter, freezes, and each
   session with its free heap. **The game appends to the file**: a console log is
@@ -438,6 +430,8 @@ of memory"), 85 of 366 for c936353; with them it was slower:
 | c936353, busiest quarter | 14.2 | 70.2 | 8.8 | 38.2 | 18.8 (5.4) | 4.4 |
 | e77124e (cf1c706+), 1563 s | 23.0 | 43.5 | 4.2 | 18.9 | 11.5 (3.9) | 8.9 |
 | e77124e, busiest quarter | 17.0 | 58.8 | 7.8 | 27.2 | 17.5 (5.6) | 6.4 |
+| da245e1, 846 s, limited to 30 fps | 26.8 | 37.3 | 3.2 | 13.0 | 11.6 (4.0) | 9.5 |
+| da245e1, busiest quarter | 23.8 | 42.0 | 4.1 | 14.6 | 14.3 (4.5) | 9.0 |
 
 The e77124e log (37 minutes) is six sessions of 2.5 to 11 minutes, not one long
 run; the second one ran out of memory after 7.7 minutes. X/Y/touch polling
@@ -470,20 +464,11 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
-0. **Have the user try the touch keyboard on the console** (section 6; tested in melonDS only)
-   **and play the fixed build**, best 15 minutes or more on
-   one deathmatch server with `NDS_PROFILE_LOG 1`, then look at the free heap of
-   each session (`profstat.py`). It falls during a round and should be back at ~8.5 MB after
-   each one. If the game still ends by itself, the bottom screen now says why. If it
-   freezes with the picture still there, suspect the SD card freeze ("Open" under the
-   online freezes) and try again without the log.
-1. **Simulate far away cycles every second frame.** Implemented, uncommitted,
-   not yet benchmarked (see "Simulate far cycles in detail" below). Approved
-   by the user. The own cycle and near ones stay exact; far ones are moved
-   along in between and can be slightly off for a frame. Guess, not measured: 5 ms per
-   frame in busy moments. Objects are stepped in `eGameObject::TimestepThisWrapper`;
-   its `minTimestep` does this on dedicated servers only (`#ifdef DEDICATED`).
-   It changes results, so replaytest.sh can't check it.
+0. **Console test of 9c042e4** with `MAX_FPS 60`: touch keyboard, a local round, 10 minutes or
+   more online. Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
+   for text glitches (see "Speed work of 2026-12-24"). The log's "names" time is wrong in some
+   seconds (a counter goes below zero): ignore it, or fix it in rNDSProfile.h.
+1. (Done: far cycles every second frame, code in NWRAM.)
 2. **Network** (the alternative if the user says no; changes nothing visible). 4–11 ms
    per frame, never optimized. First thing to try: `DiscardUnknownFields` in
    `nProtoBufMessageBase::OnRead` (nProtoBuf.cpp) walks through every received
@@ -558,21 +543,44 @@ Online freezes in detail:
   frame in online games, 49000 writes with BlocksDS' ARM7 core and 39000 with one that
   clears only the bits it read: no hang in either, and the changed one was slower (20%
   fewer frames). Not used. Whether it happens on the
-  console is unknown: no report of it, and the timing there is different. Practically
-  only with NDS_PROFILE_LOG on, which writes every second. May also be the hang above.
+  console is unknown: the user's local hang of 2026-12-24 (one AI, soon after the round
+  started, log on) fits, but there is no proof. **Seen again 2026-12-25** in 1 of 8 local
+  runs with the card's settings, `fclose` of profile.txt again; the build had nothing to do with it.
+  Since 9c042e4 the log is written about once per round, not every second. That makes it rare,
+  it doesn't fix it. 4 local runs since then without a hang, too few to say more.
 - `eCameraSensor::LookAround` follows every branch of the walls recursively: in
   a knot of trails 760000 calls, 30 s without a frame (1 run). Now at most 64
   walls per ray on the DS; normally it's one or two.
 
-Simulate far cycles in detail (task 1, uncommitted, 2026-12-23):
+Speed work of 2026-12-24, measured 2026-12-25 (cache simulation, 130 s per run, against b931f15):
+
+| | deathmatch fps | slowest quarter | server 1 fps | slowest quarter |
+|---|---|---|---|---|
+| b931f15 | 41.5 (4 runs) | 34.3 | 28.8 (4 runs) | 16.7 |
+| + far cycles | 44.8 (1) | 37.3 | 31.9 (2) | 18.9 |
+| + NWRAM code (9c042e4) | 50.3 (2) | 42.4 | 37.7 (3) | 23.9 |
+
+- Rounds come in kinds; only the same kind is compared. Left out: one quiet round of b931f15 on
+  server 1 (48.6 fps) and one busy one of far cycles in deathmatch (37.4).
+- NWRAM (`nds_nwram.cpp`, `nwram.txt`, `nwram.py`): 258 KB of code in the DSi's extra RAM, where
+  filling a cache line takes half as long. `NWRAM=0` builds without it. The user's loader allows it.
+- **Left out, on `nds-speed-parts`**: display lists and trail pieces sent with stmia (50.5 against
+  50.3 fps in deathmatch, noise), and grid, cycles, walls and lists in a heap in NWRAM plus the
+  renderer in DTCM (52.9 and 38.7 against 50.5 and 40.6, no clear gain).
+- The user saw short text glitches with the ROM of 2026-12-24, 12:01, which had far cycles, NWRAM
+  code and stmia. They aren't in later ROMs, which had none of the three. If they come back
+  now, it is NWRAM or the far cycles; if not, it was stmia.
+- The far cycles' rule now always exempts the player's own cycle: before, it counted as far
+  whenever the camera didn't draw it.
+
+Simulate far cycles in detail (2026-12-23):
 - `eGameObject` gained `virtual bool NDSFarFromCamera() const { return false; }`
   (default: always simulate exactly; only `gCycle` overrides it, under
   `#ifdef __NDS__`, so nothing else is affected).
 - `gCycle::NDSFarFromCamera()` reuses `ndsCloseToCameraTime_`, the field
   already tracked for the skew animation (`Render()` sets it when the cycle
   was drawn within 60 units of the camera): far means not close in the last
-  .2 s. This also covers the user's own cycle, since the camera sits close to
-  it; no new distance math was added.
+  .2 s.
 - `eGameObject::s_Timestep` flips a static bool once per call (one game
   frame); `TimestepThisWrapper` takes it as a new `skipFarFrame` parameter
   (DS build only — the PC/dedicated signature is unchanged) and returns
@@ -591,12 +599,11 @@ Simulate far cycles in detail (task 1, uncommitted, 2026-12-23):
 - Verified: PC host build (`make -j$(nproc)` in `build-host`, make=0) and DS
   build (`make DEBUG=1` in `ds-port/game`, make=0, no ITCM warning). melonDS:
   booted, ran a local game for 5 s, normal HUD and fps, no crash.
-- Not done: no fps/ms measurement (cache-simulating melonDS or console), no
-  commit. replaytest.sh can't check this one (changes results, as already noted
+- replaytest.sh can't check this one (changes results, as already noted
   above). Online it only ran along in the tests of the crash fix (30 minutes in
   melonDS, no problem).
 
-Crash to the DSi menu, in detail (fixed 2026-12-24, console test pending):
+Crash to the DSi menu, in detail (fixed 2026-12-24, confirmed on the console 2026-12-25):
 - The report: game bogged down, a white flash, back to the DSi menu, no text. The
   log fits: that session went from 11.4 MB free to 43 K in 7.7 minutes, at 11–14
   fps at the end, and stops there. Two sessions of the 2026-12-22 log end the same
