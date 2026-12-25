@@ -369,12 +369,16 @@ Online Multiplayer hangs (2026-12-24, second part):
 - **Main suspect now: the 2.4 GHz Wi-Fi itself.** The PC on the same network (signal -43 dBm,
   almost no traffic of its own) pings the router with 1.4 s on average and 14% loss, a minute-long
   second run 4.2 s on average, 24 s at most, no loss. By cable 0.26 ms. No game involved.
-  - Probable reason, **not proven**: the mDNS flood above, ~190 multicast packets per second
+  - Reason, **confirmed on the PC**: the mDNS flood. 2026-12-24, 22:01: with clawdbot-gateway
+    220 multicast packets per second and 3.1 s ping on average; a minute after stopping it 1 per
+    second and 3 to 4 ms. The user had it stopped for good (`systemctl --user disable --now`).
+    **Online on the console not yet tried since.**
+  - When it began: the flood above, ~190 multicast packets per second
     on the PC. Its counter since boot fits a start around 08:00 on 12-23, counting only the time
     the PC was awake; clawdbot-gateway was restarted at 08:44:45 that day. The PC slept from
-    08:46 to 17:28, so Online could have worked then.
-  - Test: `ping -I wlan0 -i 0.25 -c 100 192.168.0.1` with and without
-    `systemctl --user stop clawdbot-gateway` (the user's service: ask first).
+    08:46 to 17:28, but the user says it was on in every console test, so why Online still
+    worked on 12-23 is open.
+  - Check before blaming the game: `ping -I wlan0 -i 0.25 -c 100 192.168.0.1`.
   - If the Wi-Fi is fine and the console still fails: compare with ddbb5a0 on the console, which
     has the Wi-Fi code and dswifi of the builds that worked.
   - melonDS can't show this: its flood reaches the game, but there is no radio to congest.
