@@ -310,7 +310,7 @@ int  SDL_JoystickEventState( int state );
 #define SDL_INIT_JOYSTICK    0x0200
 #define SDL_INIT_NOPARACHUTE 0x100000
 
-int    SDL_Init( Uint32 flags );            // succeeds for video/timer/joystick, fails for audio
+int    SDL_Init( Uint32 flags );            // always succeeds
 int    SDL_InitSubSystem( Uint32 flags );
 void   SDL_QuitSubSystem( Uint32 flags );
 Uint32 SDL_WasInit( Uint32 flags );
@@ -319,7 +319,7 @@ char const * SDL_GetError( void );
 int    SDL_SetError( char const * fmt, ... );
 void   SDL_ClearError( void );
 
-// ---- audio: none yet (see rNDSSDL_mixer.h); loading always fails ----
+// ---- audio: see rNDSSDL_mixer.h. This part isn't used, loading always fails ----
 
 typedef Uint16 SDL_AudioFormat;
 #define AUDIO_U8     0x0008

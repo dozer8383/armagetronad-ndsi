@@ -9,8 +9,10 @@ Build pieces
   src/render/rNDSTexture.{h,cpp} .ntx images: read, upload (native or RGBA -> direct color),
                                  expand to RGBA, binds recorded into lists
   src/render/rNDSSDL.{h,cpp}     SDL stand-in (rSDL.h includes it on the DS): types, surfaces,
-                                 time, keys/events, init/error, joystick/clipboard/audio stubs
-  src/render/rNDSSDL_mixer.h     silent SDL_mixer placeholder (until maxmod)
+                                 time, keys/events, init/error, joystick/clipboard stubs
+  src/render/rNDSSDL_mixer.h     SDL_mixer stand-in, implemented in ds-port/src/nds_sound.cpp on the
+                                 DS' sound hardware (music: still empty)
+  ds-port/tools/sndconv.py       host converter for the sound effects -> PCM with a small header
   ds-port/tools/xinput.py        XTEST key/stylus driver for melonDS under Xvfb
   ds-port/tools/ntxconv.py       host converter PNG/JPG -> .ntx (DS format, pow2, <=128 px by
                                  default, palette padded to the format's natural size)
@@ -101,7 +103,7 @@ Fonts (rNDSFont.{h,cpp}, verified in the test ROM)
 Game ROM (ds-port/game, verified booting in melonDS DS mode up to the configuration)
   make [DEBUG=1]   DEBUG links the debug libnds (asserts, stack checks)
   NitroFS: ds-port/tools/stage_data.sh -> nitrofs/{data,config} from a staged
-  "make install" of build-host (textures converted to .ntx; no music/sound/docs).
+  "make install" of build-host (textures converted to .ntx, sounds by sndconv.py; no music/docs).
   DATA_DIR nitro:/data, CONFIG_DIR nitro:/config, user dirs nds_UserDir():
   sd:/data/armagetronad on the DSi, fat:/data/armagetronad on a DS (DLDI).
   tDirectories skips the executable relocation search on the DS (it hung).
@@ -126,5 +128,5 @@ Game ROM (ds-port/game, verified booting in melonDS DS mode up to the configurat
   ImagePath in melonDS.toml (the ROM sees it as fat:).
 
 Separate tasks
-  Sound: maxmod backend behind rNDSSDL_mixer.h.
+  Music behind rNDSSDL_mixer.h.
   DS default key bindings.

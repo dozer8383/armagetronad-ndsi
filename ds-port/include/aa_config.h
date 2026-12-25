@@ -73,6 +73,9 @@
 /* libxml2 2.13 for ARM9 (ds-port/tools/build_deps.sh) */
 #define HAVE_LIBXML2 1
 
+/* a stand-in, src/render/rNDSSDL_mixer.h */
+#define HAVE_LIBSDL_MIXER 1
+
 
 /* Define to 1 if you have the 'protobuf' library (-lprotobuf). */
 /* #undef HAVE_LIBPROTOBUF */

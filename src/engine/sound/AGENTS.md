@@ -24,6 +24,9 @@ The sound directory contains the audio subsystem split into two layers: abstract
 - **Build Flags**: `-iquote @srcdir@/engine/sound` and `-iquote @srcdir@/engine/sound/sdl_mixer`
 - **Conditional Compilation**: `DEDICATED` define for server builds (dummy types), `HAVE_LIBSDL_MIXER` for SDL_mixer availability
 
+## Nintendo DS
+`rNDSSDL_mixer.h` replaces SDL_mixer there (`ds-port/src/nds_sound.cpp`). The hardware mixes: there is no sample buffer, `fill_audio` runs once per update in the main thread, and `eSoundPlayer::Mix` only passes on volume and speed (`nds_SoundLoop`).
+
 ## Coding Conventions
 - **Class Prefix**: `e` for engine classes (`eChannel`, `eWavData`, `eMusicTrack`)
 - **Dedicated Server Stubs**: Dummy `Mix_Chunk` and `Mix_Music` typedefs when `DEDICATED` is defined

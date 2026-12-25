@@ -75,10 +75,10 @@ Phase 4 - performance to 30 fps in game
       into .twl sections if needed).
 
 Phase 5 - sound and the bottom screen
-  5.1 Sound effects through maxmod: convert the .ogg/.wav effects at build
-      time; engine sound pitch follows speed, turn/explosion/announcer.
-  5.2 Music: stream the four tracks from NitroFS (ADPCM/PCM via maxmod
-      streaming), title track in menus, playlist in game.
+  5.1 DONE (melonDS): sound effects, engine pitch follows speed, turn/explosion/
+      announcer. On libnds' sound messages, not maxmod (HANDOFF, section 8).
+  5.2 Music: the four tracks as ADPCM, loaded into RAM as a whole; title track in
+      menus, playlist in game.
   5.3 Bottom screen extras: on-screen keyboard for names/chat (DONE), scoreboard or
       minimap in the lower half of release builds (HUD layout from 2.4).
 

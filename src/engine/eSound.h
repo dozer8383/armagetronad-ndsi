@@ -67,6 +67,10 @@ class eLegacyWavData: public tListItem<eLegacyWavData>{
     tString       filename; // the filename
     tString       filename_alt; // the filename
     bool          loadError; //!< was there an error during loading?
+#ifdef __NDS__
+    struct Mix_Chunk * chunk = nullptr; //!< the sound for the DS' hardware, instead of data
+    friend class eSoundPlayer;
+#endif
 
     static eLegacyWavData* s_anchor; // list anchor
 

@@ -231,6 +231,9 @@ public:
     virtual void RenderCockpitVirtual(bool primary=false);
 
     //sound output
+#ifdef __NDS__
+    virtual bool HasEngineSound() const { return false; } //!< does SoundMix do anything?
+#endif
     virtual void SoundMix(Sint16 *dest,unsigned int len,
                           int viewer,REAL rvol,REAL lvol, REAL dopplerPitch){}
 

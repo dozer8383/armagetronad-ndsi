@@ -28,9 +28,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef ArmageTron_NDSSDL_MIXER_H
 #define ArmageTron_NDSSDL_MIXER_H
 
-// DS placeholder for SDL_mixer: everything fails or does nothing, so the game
-// runs silently (Mix_OpenAudio fails, so the sound system stays off). To be
-// replaced by a maxmod backend.
+// DS replacement for SDL_mixer (ds-port/src/nds_sound.cpp): the DS' sound hardware
+// mixes up to 16 channels itself. Six are for the engines (nds_SoundLoop), eight for
+// effects (the Mix_ functions), two are reserved for music. Music isn't implemented
+// yet: tracks load, but don't play.
 
 #include "rNDSSDL.h"
 
@@ -38,7 +39,15 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define MIX_INIT_OGG   0x10
 #define MIX_INIT_MOD   0x02
 
-struct Mix_Chunk { int allocated; Uint8 * abuf; Uint32 alen; Uint8 volume; };
+struct Mix_Chunk
+{
+    int allocated;
+    Uint8 * abuf;       // PCM, flushed from the data cache
+    Uint32 alen;        // bytes; a looped sound has twice that in abuf
+    Uint8 volume;
+    Uint8 bits;         // 8 or 16
+    Uint32 rate;        // samples per second
+};
 struct _Mix_Music;
 typedef struct _Mix_Music Mix_Music;
 
@@ -48,25 +57,34 @@ typedef enum
     MUS_FLAC, MUS_MODPLUG_UNUSED, MUS_OPUS
 } Mix_MusicType;
 
-inline int  Mix_Init( int ) { return 0; }
+inline int  Mix_Init( int flags ) { return flags; }
 inline void Mix_Quit() {}
-inline int  Mix_OpenAudio( int, Uint16, int, int ) { return -1; }
-inline void Mix_CloseAudio() {}
-inline int  Mix_QuerySpec( int *, Uint16 *, int * ) { return 0; }
-inline int  Mix_AllocateChannels( int ) { return 0; }
+int  Mix_OpenAudio( int frequency, Uint16 format, int channels, int chunkSize );
+void Mix_CloseAudio();
+int  Mix_QuerySpec( int * frequency, Uint16 * format, int * channels );
+int  Mix_AllocateChannels( int wanted ); // returns how many there are
 
-inline Mix_Chunk * Mix_LoadWAV( char const * ) { return 0; }
-inline void Mix_FreeChunk( Mix_Chunk * ) {}
-inline int  Mix_PlayChannel( int, Mix_Chunk *, int ) { return -1; }
-inline int  Mix_HaltChannel( int ) { return 0; }
-inline int  Mix_Volume( int, int ) { return 0; }
-inline int  Mix_SetPanning( int, Uint8, Uint8 ) { return 0; }
+// loads a file made by ds-port/tools/sndconv.py
+Mix_Chunk * Mix_LoadWAV( char const * file );
+void Mix_FreeChunk( Mix_Chunk * chunk );
+int  Mix_PlayChannel( int channel, Mix_Chunk * chunk, int loops ); // plays once
+int  Mix_HaltChannel( int channel );
+int  Mix_Volume( int channel, int volume );
+int  Mix_SetPanning( int channel, Uint8 left, Uint8 right );
 inline int  Mix_SetPosition( int, Sint16, Uint8 ) { return 0; }
-inline int  Mix_UnregisterAllEffects( int ) { return 0; }
-inline void Mix_ChannelFinished( void (*)( int ) ) {}
-inline void Mix_SetPostMix( void (*)( void *, Uint8 *, int ), void * ) {}
+int  Mix_UnregisterAllEffects( int channel );
+void Mix_ChannelFinished( void ( *callback )( int ) );
+// The callback gets no buffer: it has to call nds_SoundLoop for what should be heard.
+void Mix_SetPostMix( void ( *callback )( void *, Uint8 *, int ), void * userdata );
 
-inline Mix_Music * Mix_LoadMUS( char const * ) { return 0; }
+// For the callback above: the looped sound of owner is to be heard at this volume (0..1
+// per side) and speed. The loudest ones get a channel; who doesn't ask any more is stopped.
+void nds_SoundLoop( void const * owner, Mix_Chunk const * chunk, float left, float right, float speed );
+void nds_SoundLoopEnd( void const * owner ); // at once
+void nds_SoundMute( bool mute );
+void nds_SoundUpdate(); // each frame
+
+Mix_Music * Mix_LoadMUS( char const * file );
 inline void Mix_FreeMusic( Mix_Music * ) {}
 inline int  Mix_PlayMusic( Mix_Music *, int ) { return -1; }
 inline int  Mix_HaltMusic() { return 0; }
@@ -79,6 +97,6 @@ inline int  Mix_VolumeMusic( int ) { return 0; }
 inline Mix_MusicType Mix_GetMusicType( Mix_Music const * ) { return MUS_NONE; }
 inline void Mix_HookMusicFinished( void (*)() ) {}
 
-inline char const * Mix_GetError() { return "no sound on the DS yet"; }
+inline char const * Mix_GetError() { return SDL_GetError(); }
 
 #endif

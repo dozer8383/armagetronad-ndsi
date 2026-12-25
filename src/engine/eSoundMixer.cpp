@@ -188,7 +188,7 @@ void eSoundMixer::ChannelFinished(int channel) {
 
 int eSoundMixer::FirstAvailableChannel() {
 #ifdef HAVE_LIBSDL_MIXER
-    Uint32 oldesttime=0;
+    Uint32 oldesttime=~Uint32(0);
     int oldestchannel=-1;
 
     for( int i=0; i < m_numChannels; i++) {
@@ -270,8 +270,10 @@ void eSoundMixer::Init() {
         frequency=22050; break;
     case SOUND_HIGH:
         frequency=44100; break;
+#ifndef __NDS__
     case SOUND_OFF:
         return; break;
+#endif // (the DS mutes, see Update, so it can be switched in the menu)
     default:
         frequency=22050;
     }
@@ -350,8 +352,10 @@ void eSoundMixer::Init() {
     //m_SoundEffects[ROUND_WINNER].LoadWavFile(vpath.GetReadPath("sound/none.ogg") );
     //m_SoundEffects[MATCH_WINNER].LoadWavFile(vpath.GetReadPath("sound/none.ogg") );
     m_SoundEffects[ZONE_SPAWN].LoadWavFile(vpath.GetReadPath("sound/zone_spawn.ogg") );
+#ifndef __NDS__ // (nothing plays them)
     m_SoundEffects[CYCLE_MOTOR].LoadWavFile(vpath.GetReadPath("sound/cyclrun.ogg") );
     m_SoundEffects[CYCLE_GRIND_WALL].LoadWavFile(vpath.GetReadPath("sound/grind.ogg") );
+#endif
 
     Mix_Volume(-1, 50);
     Mix_VolumeMusic(100);
@@ -462,7 +466,7 @@ void eSoundMixer::PushButton( int soundEffect, eGameObject const &noiseMaker, RE
 
 void eSoundMixer::PlayContinuous(int soundEffect, eGameObject* owner) {
 #ifdef HAVE_LIBSDL_MIXER
-#ifdef DEBUG
+#if defined(DEBUG) && !defined(__NDS__)
     std::cout << "Playcontinuous: " << SoundEffectString[soundEffect] << "\n";
 #endif
     if (!m_active) return;
@@ -504,8 +508,12 @@ void eSoundMixer::Update() {
     if (!m_active) return;
     // Stubbed my french fry
 
+#ifdef __NDS__
+    nds_SoundMute( sound_quality == SOUND_OFF );
+#endif
+
     // First we'll update all the channels
-    for(int i=0; i<eChannel::numChannels; i++) {
+    for(int i=0; i<m_numChannels; i++) {
         if( m_Channels[i].IsDelayed() ) {
             if( m_Grid ) {
                 m_Channels[i].Undelay();

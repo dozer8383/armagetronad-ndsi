@@ -25,6 +25,7 @@ enum ndsProfBucket
     NDS_PROF_MOVE,        // eGameObject::Move (walking the grid, wall collisions)
     NDS_PROF_FINDFACE,    // eGameObject::FindCurrentFace
     NDS_PROF_PASSEDGE,    // PassEdge callbacks from Move
+    NDS_PROF_SOUND,       // nds_SoundUpdate: volume and pitch of the engines
     NDS_PROF_COUNT
 };
 

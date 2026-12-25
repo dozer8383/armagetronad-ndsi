@@ -2575,15 +2575,15 @@ void eCamera::GetSoundVolume(eGameObject const &go, REAL &r, REAL &l, REAL &dopp
     if (dist_squared<1)
         dist_squared=1;
 
-    REAL dist=sqrt(dist_squared);
+    REAL dist=sqrtf(dist_squared);
 
-#define MAXVOL .4
+#define MAXVOL .4f
 
     dopplerPitch = 0;
 
     // calculate normalized l and r component (between 0 and 1)
-    l=(dist*.5+vec.y)/dist;
-    r=(dist*.5-vec.y)/dist;
+    l=.5f+vec.y/dist;
+    r=1-l;
 
     auto soundReceiverRadius = se_cameraSoundReceiverSize;
 
@@ -2594,13 +2594,13 @@ void eCamera::GetSoundVolume(eGameObject const &go, REAL &r, REAL &l, REAL &dopp
     {
         {
             auto dz = z - c->z;
-            soundReceiverRadius += se_cameraSoundReceiverSizeByDistance*sqrt((pos - c->pos).NormSquared() + dz*dz);
+            soundReceiverRadius += se_cameraSoundReceiverSizeByDistance*sqrtf((pos - c->pos).NormSquared() + dz*dz);
         }
         {
             // for loudness, the distance to the center object should matter
             auto dz = (go.z - c->z);
             vec = go.pos - c->pos;
-            dist = sqrt(vec.NormSquared() + dz*dz);
+            dist = sqrtf(vec.NormSquared() + dz*dz);
         }
 
         {
@@ -2627,6 +2627,12 @@ void eCamera::GetSoundVolume(eGameObject const &go, REAL &r, REAL &l, REAL &dopp
 void eCamera::SoundMixGameObject(Sint16 *dest,unsigned int len,eGameObject *go){
     if(!go)
         return;
+
+#ifdef __NDS__
+    // (sparks and the like: there can be many, and this is expensive)
+    if(!go->HasEngineSound())
+        return;
+#endif
 
     REAL l, r, dopplerPitch;
     GetSoundVolume(*go, r, l, dopplerPitch);

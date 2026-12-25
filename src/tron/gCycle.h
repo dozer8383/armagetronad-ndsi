@@ -355,6 +355,9 @@ public:
 
     bool RenderCockpitFixedBefore(bool primary=true) override;
 
+#ifdef __NDS__
+    bool HasEngineSound() const override { return Alive() && engine; }
+#endif
     void SoundMix(Sint16 *dest,unsigned int len,
                   int viewer,REAL rvol,REAL lvol, REAL dopplerPitch) override;
 #endif

@@ -47,7 +47,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #ifdef  HAVE_LIBSDL_MIXER
 #ifdef __NDS__
-#include "rNDSSDL_mixer.h"  // silent placeholder until the maxmod backend
+#include "rNDSSDL_mixer.h"  // ds-port/src/nds_sound.cpp
 #else
 #include <SDL_mixer.h>
 #endif
@@ -214,8 +214,10 @@ void eLegacyWavData::Load()
     loadError = true;
 
 #ifdef __NDS__
-    // no sound on the DS yet (ds-port/ROADMAP.txt, phase 5): leave the sound
-    // unloaded instead of failing the game with a missing-file error
+    // no sound is no reason to stop the game
+    if ( !chunk )
+        chunk = Mix_LoadWAV( tDirectories::Data().GetReadPath( filename_alt ) );
+    loadError = !chunk;
     return;
 #endif
 
@@ -325,6 +327,10 @@ void eLegacyWavData::Load()
 void eLegacyWavData::Unload(){
 #ifndef DEDICATED
     loadError = false;
+#ifdef __NDS__
+    Mix_FreeChunk( chunk );
+    chunk = nullptr;
+#endif
     if(samples == 0 && data.size() == 0)
         return;
 
@@ -602,6 +608,9 @@ eSoundPlayer::eSoundPlayer(eLegacyWavData &w,bool l)
 eSoundPlayer::~eSoundPlayer()
 {
     eSoundLocker locker;
+#ifdef __NDS__
+    nds_SoundLoopEnd(this);
+#endif
     se_globalPlayers.Remove(this,id);
 }
 
@@ -611,6 +620,14 @@ bool eSoundPlayer::Mix(Sint16 *dest,
                        REAL rvol,
                        REAL lvol,
                        REAL speed){
+
+#ifdef __NDS__
+    // The sound hardware mixes, it only needs to know how. (The limit for each side
+    // is the one of eLegacyWavData::Mix.)
+    if (goon[viewer])
+        nds_SoundLoop(this, wav->chunk, std::min(lvol, REAL(.25)), std::min(rvol, REAL(.25)), speed);
+    return goon[viewer];
+#endif
 
     if (goon[viewer]){
         auto const loudness = rvol + lvol;

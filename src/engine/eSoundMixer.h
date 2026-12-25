@@ -38,7 +38,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //#include "tLinkedList.h"
 #ifndef DEDICATED
 #ifdef __NDS__
-#include "rNDSSDL_mixer.h"  // silent placeholder until the maxmod backend
+#include "rNDSSDL_mixer.h"  // ds-port/src/nds_sound.cpp
 #else
 #include <SDL_mixer.h>
 #endif

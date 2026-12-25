@@ -2,8 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of 9c042e4 (2026-12-25): touch keyboard, far
-cycles every second frame, code in NWRAM.
+are out of date; this file is current as of 2026-12-25: touch keyboard, far cycles every
+second frame, code in NWRAM, sound effects.
 
 ## 1. The project
 
@@ -464,8 +464,8 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
-0. **Console test of 9c042e4** with `MAX_FPS 60`: touch keyboard, a local round, 10 minutes or
-   more online. Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
+0. **Console test** of 9c042e4 or later, with `MAX_FPS 60`: sound (never heard on the console
+   yet), touch keyboard, a local round, 10 minutes or more online. Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
    for text glitches (see "Speed work of 2026-12-24"). The log's "names" time is wrong in some
    seconds (a counter goes below zero): ignore it, or fix it in rNDSProfile.h.
 1. (Done: far cycles every second frame, code in NWRAM.)
@@ -871,7 +871,25 @@ values):
 - Server browser layout is cramped. The user deferred it: "Layout later".
   Treat it like the player list (`src/engine/eNDSScoreTable.h`): pixel
   columns, 11 px rows, clipped names.
-- Sound: none yet. The plan is maxmod (ROADMAP phase 5).
+- **Sound effects work in melonDS (2026-12-25), not heard on the console yet.** Engines, turns,
+  explosions, 3-2-1-GO, zone spawn. No maxmod: starting a sound there makes the ARM9 wait for
+  the ARM7, and its mixer isn't needed. `ds-port/src/nds_sound.cpp` implements the part of
+  SDL_mixer the game uses (`rNDSSDL_mixer.h`) on libnds' sound messages. Hardware channels
+  0-5 engines (the loudest six), 6-13 effects, 14-15 free for music.
+  - Engines: `nds_SoundUpdate` (each swap, at most every 30 ms) runs the game's own
+    `eCamera::SoundMix`; `eSoundPlayer::Mix` then only passes volume and speed on. Cost with
+    11 cycles: 0.2 ms per frame, 0.37 with the cache simulation ("sound" in the profile log).
+    It was 1.2 before sparks were skipped (`HasEngineSound`) and the double maths went.
+  - Samples: `ds-port/tools/sndconv.py` -> nitrofs/data/sound, 0.35 MB, under the original names.
+    An existing nitrofs doesn't have them: run it, or `stage_data.sh`.
+  - `SOUND_QUALITY 0` mutes (tested as a setting, not through the sound menu). Low, medium
+    and high are the same on the DS.
+  - Tests: `MELON_AUDIO=file melonrun.py ...` records raw samples (s16le, 48 kHz, stereo).
+    Without it the emulator is silent.
+- **Music: next.** Plan: the longest track is 88 s, 1 MB as mono IMA ADPCM at 22 kHz, which the
+  hardware decodes. So load a whole track into RAM between rounds (9.8 MB are free) instead of
+  streaming: no SD card access while playing. The `Mix_*Music` functions are empty; tracks "load",
+  but never play.
 - Touch keyboard: chat, console and the player's name fields are tested. The other text fields
   (server name and address, bookmarks, friends, login, browser filter) use the same code, not
   tried yet. On the top screen a long line runs off the right edge (the keyboard shows the part

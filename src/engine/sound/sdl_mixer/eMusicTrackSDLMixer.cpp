@@ -216,7 +216,9 @@ bool eMusicTrack::Play() {
     m_SequencePos = m_Tracklist.begin();
 
     if(m_SequencePos == m_Tracklist.end()) {
+#ifndef __NDS__ // (no music on the DS yet)
         std::cout << "For some reason, this song has no tracks in the tracklist\n";
+#endif
         musicIsPlaying = false;
         return false;
     } else {

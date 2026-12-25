@@ -36,6 +36,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_keyboard.h"
 #include "nds_net.h"
 #include "rNDSProfile.h"
+#include "rNDSSDL_mixer.h"
 #include "tConfiguration.h"
 
 ndsProfState nds_prof;
@@ -531,11 +532,6 @@ int SDL_Init( Uint32 flags ) { return SDL_InitSubSystem( flags ); }
 
 int SDL_InitSubSystem( Uint32 flags )
 {
-    if ( flags & SDL_INIT_AUDIO )
-    {
-        SDL_SetError( "no audio on the DS yet" );
-        return -1;
-    }
     sr_initialized |= flags;
     return 0;
 }
@@ -563,7 +559,7 @@ SDL_AudioSpec * SDL_LoadWAV( char const *, SDL_AudioSpec *, Uint8 ** buf, Uint32
 {
     if ( buf ) *buf = 0;
     if ( len ) *len = 0;
-    SDL_SetError( "no audio on the DS yet" );
+    SDL_SetError( "SDL_LoadWAV isn't there on the DS" );
     return 0;
 }
 
@@ -784,7 +780,7 @@ static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, 
                               int keptPolys, int keptVertices, int overflows )
 {
     static char const * const names[] = { "net", "sim", "draw", "wait", "walls", "cycles", "ai", "camera",
-                                          "sensor", "move", "findface", "passedge" };
+                                          "sensor", "move", "findface", "passedge", "sound" };
     static_assert( sizeof( names ) / sizeof( names[0] ) == NDS_PROF_COUNT, "names don't match the buckets" );
 
     if ( !sr_ndsLogText && !( sr_ndsLogText = static_cast< char * >( malloc( sr_ndsLogMax ) ) ) )
@@ -891,6 +887,10 @@ void SDL_GL_SwapWindow( SDL_Window * )
     // instead of sorted by Y
     glFlush( GL_TRANS_MANUALSORT );
     sr_ndsNewFrame();
+    {
+        NDS_PROFILE( NDS_PROF_SOUND );
+        nds_SoundUpdate();
+    }
 
     // frame rate, geometry load and where the frame time went (ms per frame:
     // net, sim, draw, wait, other) on the status row, once a second

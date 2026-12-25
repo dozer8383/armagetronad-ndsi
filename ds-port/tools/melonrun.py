@@ -128,6 +128,11 @@ def main():
         subprocess.run(['mcopy', '-o', '-i', SD, path, '::/data/armagetronad/autoexec.cfg'], check=True)
     env = dict(os.environ, XDG_CONFIG_HOME=CFG, QT_QPA_PLATFORM='xcb')
     env.pop('WAYLAND_DISPLAY', None)
+    # silent, or the emulator's sound as raw samples into a file (it is recreated by the run)
+    if env.get('MELON_AUDIO'):
+        env.update(SDL_AUDIO_DRIVER='disk', SDL_AUDIO_DISK_OUTPUT_FILE=os.path.abspath(env['MELON_AUDIO']))
+    else:
+        env.setdefault('SDL_AUDIO_DRIVER', 'dummy')
     body = script(args)
     # (xvfb-run -a isn't safe against several starting at once: different first numbers)
     display = 100 + int(os.environ.get('PORT', '4600')) % 100 * 10

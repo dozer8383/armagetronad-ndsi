@@ -1,10 +1,10 @@
 #!/bin/sh
 # Stages the game data for the DS ROM's NitroFS (ds-port/game/nitrofs, not in git):
-#   nitrofs/data    textures (converted to .ntx), models, resource (maps), language
+#   nitrofs/data    textures (converted to .ntx), sound, models, resource (maps), language
 #   nitrofs/config  the installed configuration files
 # Taken from a "make install" of the desktop build tree (build-host), so generated
-# files (aiplayers.cfg, language lists, ...) are included. Music and sound are
-# left out until the maxmod backend exists.
+# files (aiplayers.cfg, language lists, ...) are included. Sound effects are
+# converted by sndconv.py (needs ffmpeg); music is left out until it can be played.
 #
 # usage: ds-port/tools/stage_data.sh
 set -eu
@@ -32,6 +32,8 @@ cp -r "$ROOT/ds-port/config/." "$OUT/config/"
 mkdir -p "$OUT/data/textures"
 python3 "$ROOT/ds-port/tools/ntxconv.py" "$ROOT/textures" "$OUT/data/textures" > /dev/null
 cp "$SHARE/textures/settings_textures.cfg" "$OUT/data/textures/"
+
+python3 "$ROOT/ds-port/tools/sndconv.py" "$ROOT/sound" "$OUT/data/sound"
 
 echo "staged $(du -sh "$OUT" | cut -f1) into $OUT"
 du -sh "$OUT"/data/* "$OUT"/config | sed 's/^/  /'
