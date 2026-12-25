@@ -2485,6 +2485,20 @@ void gCycle::InitAfterCreation(){
     MyInitAfterCreation();
 }
 
+#ifdef __NDS__
+// simulate this cycle every second frame if it wasn't drawn close to the
+// camera recently (see Render(), which sets ndsCloseToCameraTime_; same
+// freshness window as the skew animation in TimestepCore()). Never the player's
+// own: from the cockpit view, for one, it isn't drawn.
+bool gCycle::NDSFarFromCamera() const
+{
+    ePlayerNetID const * player = Player();
+    if ( player && player->IsHuman() && player->Owner() == sn_myNetID )
+        return false;
+    return tSysTimeFloat() - ndsCloseToCameraTime_ >= .2;
+}
+#endif
+
 gCycle::gCycle(eGrid *grid, const eCoord &pos,const eCoord &d,ePlayerNetID *p)
         :gCycleMovement(grid, pos,d,p,false),
         engine(NULL),

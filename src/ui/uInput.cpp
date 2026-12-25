@@ -112,6 +112,8 @@ std::map< std::string, uInput * > su_inputMap; // map from persistent ID to inpu
 // alternative map for legacy keycodes
 std::map< std::string, uInput * > su_alternativeInputMap;
 
+int uInput::pressedCount_ = 0;
+
 uInput::uInput( tString const & persistentID, tString const & name )
   : persistentID_( persistentID ), name_( name )
         , pressed_( 0 )
@@ -123,6 +125,7 @@ uInput::uInput( tString const & persistentID, tString const & name )
 
 uInput::~uInput()
 {
+    SetPressed( 0 );
     su_inputs[ID_] = 0;
     // su_inputMap.erase( su_inputMap.find( persistentID_ ) );
 }
@@ -1512,7 +1515,9 @@ void su_InputSync(){
     //tsSmooth/=REAL(1.1);
     lastTime=time;
 
-    // key repeat
+    // key repeat (there are hundreds of inputs, and usually none is pressed)
+    if ( uInput::PressedCount() == 0 )
+        return;
     for ( uInputs::const_iterator i = su_inputs.begin(); i != su_inputs.end(); ++i )
     {
         uInput * input = *i;

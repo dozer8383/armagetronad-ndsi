@@ -196,6 +196,10 @@ public:
     REAL skew,skewDot;						// leaning to the side
 #ifdef __NDS__
     double ndsCloseToCameraTime_;           // last system time it was rendered close to the camera
+
+    //! simulate this cycle every second frame if it hasn't been close to the
+    //! camera recently (reuses the window tracked for the skew animation)
+    virtual bool NDSFarFromCamera() const;
 #endif
 
     bool 				mp; 				// use moviepack or not?

@@ -28,7 +28,7 @@ _ZN8eWallRim4ClipERK6tCoordRS0_f  # 30 0.15% eWallRim::Clip(tCoord const&, tCoor
 _Z11sr_ndsColorffff  # 304 0.15% sr_ndsColor(float, float, float, float)
 _ZN16rISurfaceTexture8OnSelectEb  # 112 0.15% rISurfaceTexture::OnSelect(bool)
 _ZNK10tRectangle4ClipERK6tCoordRS0_  # 148 0.14% tRectangle::Clip(tCoord const&, tCoord&) const
-_ZN11eGameObject19TimestepThisWrapperEP5eGridfPS_f  # 364 0.14% eGameObject::TimestepThisWrapper(eGrid*, float, eGameObject*, float)
+_ZN11eGameObject19TimestepThisWrapperEP5eGridfPS_fb  # 364 0.14% eGameObject::TimestepThisWrapper(eGrid*, float, eGameObject*, float, bool)
 _ZNK11gPlayerWall11IsDangerousEff  # 124 0.14% gPlayerWall::IsDangerous(float, float) const
 _ZNK11gPlayerWall7EndTimeEv  # 264 0.13% gPlayerWall::EndTime() const
 _Z15sg_RubberValuesPK12ePlayerNetIDfRfS2_  # 216 0.13% sg_RubberValues(ePlayerNetID const*, float, float&, float&)

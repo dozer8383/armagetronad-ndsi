@@ -1165,7 +1165,11 @@ void eGameObject::SetMaxLazyLag( REAL lag )
     se_lazyLag = lag;
 }
 
+#ifdef __NDS__
+void eGameObject::TimestepThisWrapper(eGrid * grid, REAL currentTime, eGameObject *c, REAL minTimestep, bool skipFarFrame )
+#else
 void eGameObject::TimestepThisWrapper(eGrid * grid, REAL currentTime, eGameObject *c, REAL minTimestep )
+#endif
 {
     su_FetchAndStoreSDLInput();
 
@@ -1197,6 +1201,15 @@ void eGameObject::TimestepThisWrapper(eGrid * grid, REAL currentTime, eGameObjec
         maxSimTime += se_maxSimulateAheadLeft;
     }
 
+#elif defined(__NDS__)
+    // objects not drawn close to the camera recently are simulated every
+    // second frame only; they catch up to currentTime on the next frame, so
+    // this costs precision for a frame, not correctness. NDSFarFromCamera()
+    // exempts our own cycle and those near the camera.
+    if ( skipFarFrame && !c->urgentSimulationRequested_ && c->NDSFarFromCamera() )
+    {
+        return;
+    }
 #endif
 
     // check for teleports out of arena bounds
@@ -1233,11 +1246,22 @@ void eGameObject::s_Timestep(eGrid *grid, REAL currentTime, REAL minTimestep)
     grid->Check();
 #endif
 
+#ifdef __NDS__
+    // toggles once per frame; flips which half of the frames skip objects
+    // far from the camera (see TimestepThisWrapper/NDSFarFromCamera)
+    static bool nds_skipFarFrame = false;
+    nds_skipFarFrame = !nds_skipFarFrame;
+#endif
+
     // simulate game objects
     for(int i=grid->gameObjects.Len()-1;i>=0;i--)
     {
         eGameObject * c = grid->gameObjects(i);
+#ifdef __NDS__
+        TimestepThisWrapper( grid, currentTime, c, minTimestep, nds_skipFarFrame );
+#else
         TimestepThisWrapper( grid, currentTime, c, minTimestep );
+#endif
     }
 
 #ifdef DEBUG

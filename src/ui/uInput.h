@@ -248,8 +248,15 @@ public:
     uBind * GetBind() const { return bound_; }
 
     // the pressed status
-    void SetPressed( float pressed ){ pressed_ = pressed; }
+    void SetPressed( float pressed )
+    {
+        pressedCount_ += int( pressed > 0 ) - int( pressed_ > 0 );
+        pressed_ = pressed;
+    }
     float GetPressed() const { return pressed_; }
+
+    // the number of inputs that are pressed
+    static int PressedCount(){ return pressedCount_; }
 
     // a human readable name
     std::string const Name(){ return name_; }
@@ -260,6 +267,7 @@ private:
 
     tJUST_CONTROLLED_PTR< uBind > bound_; //!< the binding
     float pressed_;                       //!< analogue flag indicating whether the key/button was pressed
+    static int pressedCount_;             //!< number of inputs with pressed_ > 0
 };
 
 // *****************

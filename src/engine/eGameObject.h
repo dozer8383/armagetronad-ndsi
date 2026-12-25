@@ -56,7 +56,11 @@ class eGameObject{
 #define GO_I ((int *)NULL)
 
     // small wrapper of TimestepThis doing preparation and cleanup work
+#ifdef __NDS__
+    static void TimestepThisWrapper(eGrid * grid, REAL currentTime, eGameObject *t, REAL minTimestep, bool skipFarFrame);
+#else
     static void TimestepThisWrapper(eGrid * grid, REAL currentTime, eGameObject *t, REAL minTimestep);
+#endif
 
     //! called immediately after the object is created, either right after round beginning or mid-game creation
     virtual void OnBirth();
@@ -240,6 +244,14 @@ public:
     // sr_laggometer
     virtual REAL Lag() const{return 0;}          //!< expected average network latency
     virtual REAL LagThreshold() const{return 0;} //!< tolerated network latency variation
+
+#ifdef __NDS__
+    //! DS only: can this object's timestep be skipped on alternating frames
+    //! because it wasn't drawn close to the camera recently? It still gets
+    //! simulated exactly on the frames it isn't skipped, so it only loses
+    //! some precision, not correctness. Default: never skip.
+    virtual bool NDSFarFromCamera() const { return false; }
+#endif
 
 #ifdef POWERPAK_DEB
     virtual void PPDisplay();
