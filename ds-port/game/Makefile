@@ -43,6 +43,12 @@ QUOTEDIRS	:= $(DSPORT)/gen/protobuf $(addprefix $(ROOT)/src/,$(GAME_DIRS)) \
 
 DEFINES		:= -DHAVE_CONFIG_H
 
+# the commit, shown at startup and in online.txt (nds_Build), read by tocard.sh
+BUILD_ID	:= $(shell git -C $(ROOT) describe --always --dirty --abbrev=7 --exclude='*')
+BUILD_INC	:= $(DSPORT)/gen/nds_build.inc
+$(shell echo '"armagetronad build $(BUILD_ID)"' > $(BUILD_INC).new; \
+	cmp -s $(BUILD_INC).new $(BUILD_INC) && rm $(BUILD_INC).new || mv $(BUILD_INC).new $(BUILD_INC))
+
 # the template builds C++ with -fno-exceptions -fno-rtti; the game uses both.
 # -Os: the ARM9 binary has to fit next to the heap.
 # -g: debug info stays in the .elf (gdb via melonDS, addr2line), not the ROM

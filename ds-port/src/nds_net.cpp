@@ -257,10 +257,6 @@ int LookupThread( void * arg )
 
 extern "C" {
 
-void nds_NetNotesToFile( bool on )
-{
-    s_notesToFile = on;
-}
 
 void nds_NetNote( char const * format, ... )
 {
@@ -285,6 +281,14 @@ void nds_NetNote( char const * format, ... )
                  WifiData ? unsigned( WifiData->stats[WSTAT_TXQUEUEDPACKETS] ) : 0, text );
         fclose( f );
     }
+}
+
+void nds_NetNotesToFile( bool on )
+{
+    bool const start = on && !s_notesToFile;
+    s_notesToFile = on;
+    if ( start )
+        nds_NetNote( "%s", nds_Build ); // which ROM the lines below are from
 }
 
 int nds_NetLookup( char const * host, addrinfo ** result )

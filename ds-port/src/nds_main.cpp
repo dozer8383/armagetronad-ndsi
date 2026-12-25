@@ -75,6 +75,10 @@ extern "C" void systemErrorExit( int rc )
         swiWaitForVBlank();
 }
 
+extern "C" char const nds_Build[] =
+#include "../gen/nds_build.inc"
+    ;
+
 void nds_Startup( void )
 {
     // the ARM9 stack starts in DTCM (16 KB) and may grow down into the top of
@@ -93,6 +97,7 @@ void nds_Startup( void )
     bool fat = fatInitDefault();
     printf( "Armagetron Advanced, %s; nitrofs %s, sd %s\n",
             isDSiMode() ? "DSi mode" : "DS mode", nitro ? "ok" : "FAILED", fat ? "ok" : "none" );
+    printf( "%s\n", nds_Build );
     if ( fat )
     {
         // user data and config (USER_DATA_DIR in aa_config.h)

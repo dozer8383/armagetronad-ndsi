@@ -38,4 +38,6 @@ fi
 cp "$ROM" "$M/armagetronad-dsi.nds"
 sync "$M/armagetronad-dsi.nds"
 cmp "$ROM" "$M/armagetronad-dsi.nds"
-echo "ROM on the card: $(stat -c %s "$ROM") bytes, $(git -C "$ROOT" log -1 --format='%h %s')"
+# (from the ROM itself: it need not be the one of this working tree's commit)
+ID=$(grep -aom1 'armagetronad build [0-9a-f]*\(-dirty\)\?' "$ROM" || echo "unknown build")
+echo "ROM on the card: $(stat -c %s "$ROM") bytes, $ID"

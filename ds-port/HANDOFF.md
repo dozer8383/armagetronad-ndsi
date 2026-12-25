@@ -22,6 +22,13 @@ in detail").
   stuck after "Connecting to". Both reproduced in melonDS with a dead Wi-Fi link and
   fixed there; **not confirmed on the console**, and why the link would be dead there is
   unknown (section 6, "Online Multiplayer hangs").
+- **Which ROM is on the console?** The user's test in the evening of 2026-12-24 (hang at
+  "Connecting to" master server 2, hang 6 s into a local round with one AI, short glitches in
+  the text) ran the old ROM, not the fix: the card had been unplugged when the fix was to
+  be copied. That ROM was the **unfinished speed build** (12:01, uncommitted: NWRAM code,
+  display lists in bursts, sent with stmia). So the local hang and the glitches are known from that
+  build only; settle them before it is committed. Since then the ROM shows its commit in
+  the startup log and at the start of `online.txt`; `tocard.sh` prints it too.
 - **Main open problem: performance, online play first** (the user's priority
   since 2026-12-21). Target: a stable 30 fps (33 ms per frame), also when many
   cycles converge; 60 would be nice. Last measured on the console: 23.0 fps on

@@ -121,7 +121,7 @@ int WatchdogThread( void * )
         printf( "\n\x1b[31mno frame for 20 s\x1b[39m, 3D %s, waiting for irq %lx signal %lx, at:\n%s\n",
                 GFX_STATUS & ( 1 << 27 ) ? "busy" : "idle", (unsigned long)s_mainThread->wait_irq_mask,
                 (unsigned long)s_mainThread->wait_signal_id, text );
-        nds_NetNote( "no frame for 20 s: 3D %d irq %lx signal %lx: %s", int( ( GFX_STATUS >> 27 ) & 1 ),
+        nds_NetNote( "%s: no frame for 20 s: 3D %d irq %lx signal %lx: %s", nds_Build, int( ( GFX_STATUS >> 27 ) & 1 ),
                      (unsigned long)s_mainThread->wait_irq_mask, (unsigned long)s_mainThread->wait_signal_id, text );
     }
     return 0;

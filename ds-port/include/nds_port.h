@@ -22,6 +22,9 @@ const char * nds_UserName( void );
 /* CPU exception handler (nds_crash.cpp); prints a report and halts. */
 void nds_InstallCrashHandler( void );
 
+/* "armagetronad build COMMIT", with "-dirty" if there were uncommitted changes */
+extern char const nds_Build[];
+
 /* Watches the main thread: when no frame has been drawn for 20 seconds, says on the
  * bottom screen (and in online.txt) where in the program it is. */
 void nds_StartWatchdog( void );
