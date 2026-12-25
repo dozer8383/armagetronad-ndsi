@@ -6,6 +6,7 @@ usage: melonrun.py STEP [STEP ...]
   key:NAME[:HOLD]       X keysym through ds-port/tools/xinput.py (melonDS
                         mapping in the test config: A=x, B=z, Select=BackSpace,
                         Start=Return, L=q, R=w, D-pad = arrow keys)
+  tap:X,Y[:HOLD]        stylus on the bottom screen (256x192)
   shot:NAME             screenshot -> NAME.png in ds-port/game; also writes
                         NAME-top.png / NAME-bottom.png (256x192 each)
   boot                  wait for the title menu (fixed delay)
@@ -89,6 +90,10 @@ def script(steps):
         op, _, arg = s.partition(':')
         if op in ('key', 'sleep'):
             keys.append(s)
+        elif op == 'tap':
+            pos, _, hold = arg.partition(':')
+            x, y = map(int, pos.split(','))
+            keys.extend([f'move:{x},{y + 214}', 'down', f'sleep:{hold or 0.05}', 'up', 'sleep:0.05'])
         elif op == 'shot':
             flush()
             n = shlex.quote(arg)

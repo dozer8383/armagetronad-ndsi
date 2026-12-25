@@ -337,6 +337,12 @@ void su_InputSync(); // tells the input system that a new frame has been drawn;
 // autorepeat functions may be called.
 void su_ClearKeys(); // clears all keys into the unpressed state.
 
+#ifdef __NDS__
+//! binds the buttons on the touch screen to chat and console if they are unbound (configurations
+//! from before they existed don't have them)
+void su_NDSBindTouchButtons();
+#endif
+
 // initialize keys (and mouse)
 void su_KeyInit();
 

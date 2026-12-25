@@ -5,6 +5,7 @@
  * the host with:
  *   arm-none-eabi-addr2line -f -C -e build/armagetronad-dsi.elf <addresses>
  */
+#include "nds_bottom.h"
 #include "nds_net.h"
 #include "nds_port.h"
 
@@ -118,6 +119,7 @@ int WatchdogThread( void * )
                 ++found;
             }
         }
+        nds_BottomReserve( 0 ); // (the keyboard may be in front of the log)
         printf( "\n\x1b[31mno frame for 20 s\x1b[39m, 3D %s, waiting for irq %lx signal %lx, at:\n%s\n",
                 GFX_STATUS & ( 1 << 27 ) ? "busy" : "idle", (unsigned long)s_mainThread->wait_irq_mask,
                 (unsigned long)s_mainThread->wait_signal_id, text );

@@ -12,6 +12,8 @@
 # CLIENT='A 1;B 2' settings on the DS (e.g. CLIENT='SPARKS 0').
 # TURNS=N first makes the player turn left and right N times, once a second
 # (turns are acknowledged by the server, driving straight sends nothing).
+# KEYS='STEP STEP' are melonrun.py steps after joining (e.g. taps on the touch keyboard);
+# what the server saw is in build/replaytest/online-4601/server.log.
 # MSGID=61000 starts the server's message counter there instead of at 1. On a real
 # server that has been up for a while it passes 65536 in every longer game; here
 # it would take half an hour.
@@ -85,7 +87,7 @@ fi
 
 MELON_ROM=$ROM python3 "$TOOLS/melonrun.py" \
     --cfg "NDS_PROFILE_LOG 1;CUSTOM_SERVER_NAME 10.64.0.1;CLIENT_PORT $CONNECT;$CLIENT" \
-    boot setup nav-bookmarks key:x $STEPS sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
+    boot setup nav-bookmarks key:x $STEPS ${KEYS:+sleep:15 $KEYS} sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
 mcopy -o -i "$SD" ::/data/armagetronad/profile.txt "$OUT/$NAME.txt"
 for s in a b; do mv "$ROOT/ds-port/game/$NAME-$s.png" "$OUT/"; done
 rm -f "$ROOT/ds-port/game/$NAME"-?-{top,bottom}.png

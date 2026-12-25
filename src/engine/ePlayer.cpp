@@ -4544,7 +4544,7 @@ class eMenuItemChat : protected uMenuItemStringWithHistory{
 
 #if SDL_VERSION_ATLEAST(2,0,0)
     SDL_Event lastKeyDown_; // the last key down event
-    bool lastKeyDownWasHandled_; // did the last keydown event (or following textinput event) cause an effect?
+    bool lastKeyDownWasHandled_ = true; // did the last keydown event (or following textinput event) cause an effect?
 #endif
 
 public:

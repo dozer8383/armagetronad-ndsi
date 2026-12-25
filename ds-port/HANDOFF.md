@@ -20,8 +20,9 @@ in detail").
   online with it.
 - **Online Multiplayer hung on the console** (reported 2026-12-24): blank top screen, or
   stuck after "Connecting to". Both reproduced in melonDS with a dead Wi-Fi link and
-  fixed there; **not confirmed on the console**, and why the link would be dead there is
-  unknown (section 6, "Online Multiplayer hangs").
+  fixed there. **Works on the console again since 2026-12-25 (da245e1)**: the last cause was the
+  user's Wi-Fi, flooded with mDNS by a service on the PC, now switched off (section 6,
+  "Online Multiplayer hangs").
 - **Which ROM is on the console?** The user's test in the evening of 2026-12-24 (hang at
   "Connecting to" master server 2, hang 6 s into a local round with one AI, short glitches in
   the text) ran the old ROM, not the fix: the card had been unplugged when the fix was to
@@ -34,6 +35,9 @@ in detail").
   cycles converge; 60 would be nice. Last measured on the console: 23.0 fps on
   average (43.5 ms), 17.0 in the busiest quarter (e77124e, 26-minute online
   run). Section 7 starts with the state and the next tasks.
+  **The user's settings have `MAX_FPS 30`**, so the console can't show more: in 2338 seconds
+  online it was never above 30.8 fps, and at the limit in 187 of them. Needs raising (FPS Limit
+  in the menu, or `MAX_FPS 60` in the console) before any goal above 30 can be measured there.
 - **The crash to the DSi menu was our own: out of memory**, by two leaks, both
   fixed (section 7, "Crash to the DSi menu, in detail"). Verified in melonDS,
   **not on the console yet**: that's the next thing to ask the user for. Earlier
@@ -285,7 +289,7 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 | Renderer | `src/render/rNDSRender.cpp` (rRenderer backend: packed GXFIFO display lists, world scale, software projection matrix stack), `rNDSGLCompat.h` (desktop-GL calls), `rNDSTexture.cpp` (.ntx), `rNDSFont.cpp` (5x9 bitmap font behind FTGL's interface) |
 | SDL stand-in | `src/render/rNDSSDL.cpp`: input, timer 2 clock (fixed-point µs/ms conversions), swap with pacing, status row |
 | Startup, crashes | `ds-port/src/nds_main.cpp` (startup, user dir, terminate handler), `nds_crash.cpp` / `nds_crash_s.s` (DSi-mode exception handler) |
-| Bottom screen | `ds-port/src/nds_bottom.cpp` (8 bpp bitmap, log, flush once per frame), `nds_hud.cpp` (meters, enemies/friends, fastest); fed by `cCockpit::RenderNDS` in `src/tron/cockpit/cCockpit.cpp` |
+| Bottom screen | `ds-port/src/nds_bottom.cpp` (8 bpp bitmap, log, flush once per frame), `nds_hud.cpp` (meters, enemies/friends, fastest); fed by `cCockpit::RenderNDS` in `src/tron/cockpit/cCockpit.cpp`; `nds_keyboard.cpp` (touch keyboard, Chat and Console buttons) |
 | Wi-Fi | `ds-port/src/nds_net.cpp` |
 | Small compat | `ds-port/src/nds_posix.c`, `nds_pthread.c`; `ds-port/include/nds_mutex.h` (force-included no-op std::mutex) |
 | Config | `ds-port/include/aa_config.h` |
@@ -314,6 +318,23 @@ Wi-Fi (`nds_net.cpp`):
   (`Wifi_DisconnectAP()` at the DHCP step): no servers before, 146 after. Attempts that
   always fail: the message, then back to the menu. Link lost during a game against
   onlinebench.sh's server: back after a few seconds, still in the game.
+
+Touch keyboard (`ds-port/src/nds_keyboard.cpp`, 2026-12-25):
+- `uMenuItemString::Render` hands over text and cursor when it's drawn as selected; that alone
+  shows the keyboard, in place of the log. The swap hides it when no field asked for it in a
+  frame. So every text field has it, without a list of them.
+- `SDL_PumpEvents` gives it the stylus first. Characters become SDL_TEXTINPUT; Del, OK, Cancel, Tab
+  and the arrows become key events, so the game's own editing, completion and key repeat work.
+  Shift: once, twice for lock, or hold L or R. Buttons as in menus: A sends, B cancels, D-pad moves
+  the cursor and goes through the history, Select completes.
+- **Chat and Console buttons**: all 12 buttons are taken, so these two are on the touch screen,
+  shown by the game loop while no menu is open (Chat only online). They have scancodes
+  (`SCANCODE_DS_CHAT`, `SCANCODE_DS_CONSOLE`) and normal bindings; `su_NDSBindTouchButtons`
+  binds them at startup if they are unbound, for configurations from before.
+- `lastKeyDownWasHandled_` in eMenuItemChat was uninitialised: releasing a button right after
+  the chat opened could have replayed a garbage key event. Fixed for the PC, too.
+- Test: `tap:X,Y` in melonrun.py, `KEYS='...'` in onlinebench.sh. The chat lines typed that way
+  arrived at the server character for character, with umlauts.
 
 Online Multiplayer hangs (2026-12-24, second part):
 - The console's card (`profile.txt`, four sessions that day): each ends when Online is
@@ -372,7 +393,7 @@ Online Multiplayer hangs (2026-12-24, second part):
   - Reason, **confirmed on the PC**: the mDNS flood. 2026-12-24, 22:01: with clawdbot-gateway
     220 multicast packets per second and 3.1 s ping on average; a minute after stopping it 1 per
     second and 3 to 4 ms. The user had it stopped for good (`systemctl --user disable --now`).
-    **Online on the console not yet tried since.**
+    **Online on the console works since then** (user, 2026-12-25).
   - When it began: the flood above, ~190 multicast packets per second
     on the PC. Its counter since boot fits a start around 08:00 on 12-23, counting only the time
     the PC was awake; clawdbot-gateway was restarted at 08:44:45 that day. The PC slept from
@@ -449,9 +470,8 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
-0. **First check on the console that the server list loads** (section 6, "Online
-   Multiplayer hangs"), and fetch `online.txt`.
-   Then **have the user play the fixed build**, best 15 minutes or more on
+0. **Have the user try the touch keyboard on the console** (section 6; tested in melonDS only)
+   **and play the fixed build**, best 15 minutes or more on
    one deathmatch server with `NDS_PROFILE_LOG 1`, then look at the free heap of
    each session (`profstat.py`). It falls during a round and should be back at ~8.5 MB after
    each one. If the game still ends by itself, the bottom screen now says why. If it
@@ -845,7 +865,10 @@ values):
   Treat it like the player list (`src/engine/eNDSScoreTable.h`): pixel
   columns, 11 px rows, clipped names.
 - Sound: none yet. The plan is maxmod (ROADMAP phase 5).
-- Software keyboard for names and chat: none yet.
+- Touch keyboard: chat, console and the player's name fields are tested. The other text fields
+  (server name and address, bookmarks, friends, login, browser filter) use the same code, not
+  tried yet. On the top screen a long line runs off the right edge (the keyboard shows the part
+  around the cursor).
 - Texture matrix ignored (TEXGEN_OFF); cycles unlit. Both are in ROADMAP
   "Cut or changed".
 

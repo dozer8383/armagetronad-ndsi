@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_port.h"
 #include "nds_bottom.h"
 #include "nds_hud.h"
+#include "nds_keyboard.h"
 #include "nds_net.h"
 #include "rNDSProfile.h"
 #include "tConfiguration.h"
@@ -173,7 +174,8 @@ static char const * sr_ScancodeNameTable( int sc )
                                             "Keypad Enter" };
     static char const * const mods[] = { "Left Ctrl", "Left Shift", "Left Alt", "Left GUI",
                                          "Right Ctrl", "Right Shift", "Right Alt", "Right GUI" };
-    static char const * const ds[] = { "DS A", "DS B", "DS X", "DS Y", "DS L", "DS R", "DS Start", "DS Select" };
+    static char const * const ds[] = { "DS A", "DS B", "DS X", "DS Y", "DS L", "DS R", "DS Start", "DS Select",
+                                         "DS Chat", "DS Console" };
 
     if ( sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z )         return letters[sc - SDL_SCANCODE_A];
     if ( sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_0 )         return digits[sc - SDL_SCANCODE_1];
@@ -181,7 +183,7 @@ static char const * sr_ScancodeNameTable( int sc )
     if ( sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12 )      return fkeys[sc - SDL_SCANCODE_F1];
     if ( sc >= SDL_SCANCODE_PRINTSCREEN && sc <= SDL_SCANCODE_KP_ENTER ) return block70[sc - SDL_SCANCODE_PRINTSCREEN];
     if ( sc >= SDL_SCANCODE_LCTRL && sc <= SDL_SCANCODE_RGUI )  return mods[sc - SDL_SCANCODE_LCTRL];
-    if ( sc >= SDL_SCANCODE_DS_A && sc <= SDL_SCANCODE_DS_SELECT ) return ds[sc - SDL_SCANCODE_DS_A];
+    if ( sc >= SDL_SCANCODE_DS_A && sc <= SDL_SCANCODE_DS_CONSOLE ) return ds[sc - SDL_SCANCODE_DS_A];
     switch ( sc )
     {
     case SDL_SCANCODE_RETURN2:       return "Return";
@@ -249,8 +251,9 @@ char const * SDL_GetKeyName( SDL_Keycode key )
         // console. (Bindings are saved under the scancode names, which stay
         // unique: SCANCODE_DS_A vs the keyboard's SCANCODE_A.)
         SDL_Scancode sc = SDL_Scancode( key & ~SDLK_SCANCODE_MASK );
-        static char const * const buttons[] = { "A", "B", "X", "Y", "L", "R", "Start", "Select" };
-        if ( sc >= SDL_SCANCODE_DS_A && sc <= SDL_SCANCODE_DS_SELECT )
+        static char const * const buttons[] = { "A", "B", "X", "Y", "L", "R", "Start", "Select",
+                                                "Chat button", "Console button" };
+        if ( sc >= SDL_SCANCODE_DS_A && sc <= SDL_SCANCODE_DS_CONSOLE )
             return buttons[sc - SDL_SCANCODE_DS_A];
         switch ( sc )
         {
@@ -353,6 +356,36 @@ void QueueKey( ButtonMap const & map, bool down )
     Queue( e );
 }
 
+// keyboard and buttons on the touch screen; false: the stylus is somewhere else
+bool QueueTouch( bool touching, int x, int y )
+{
+    static ButtonMap const keys[] = // in the order of nds_TouchKey
+    {
+        { 0, SDL_SCANCODE_BACKSPACE,  SDLK_BACKSPACE },
+        { 0, SDL_SCANCODE_RETURN,     SDLK_RETURN },
+        { 0, SDL_SCANCODE_ESCAPE,     SDLK_ESCAPE },
+        { 0, SDL_SCANCODE_TAB,        SDLK_TAB },
+        { 0, SDL_SCANCODE_LEFT,       SDLK_LEFT },
+        { 0, SDL_SCANCODE_RIGHT,      SDLK_RIGHT },
+        { 0, SDL_SCANCODE_DS_CHAT,    SDLK_UNKNOWN },
+        { 0, SDL_SCANCODE_DS_CONSOLE, SDLK_UNKNOWN },
+    };
+    nds_TouchEvent touch;
+    if ( !nds_KeyboardStylus( touching, x, y, &touch ) )
+        return false;
+    if ( touch.type == NDS_TOUCH_TEXT )
+    {
+        SDL_Event e;
+        memset( &e, 0, sizeof( e ) );
+        e.type = SDL_TEXTINPUT;
+        strlcpy( e.text.text, touch.text, sizeof( e.text.text ) );
+        Queue( e );
+    }
+    else if ( touch.type != NDS_TOUCH_NONE )
+        QueueKey( keys[touch.key], touch.type == NDS_TOUCH_KEYDOWN );
+    return true;
+}
+
 } // namespace
 
 void SDL_SetEventFilter( SDL_EventFilter filter, void * userdata )
@@ -386,12 +419,16 @@ void SDL_PumpEvents( void )
             QueueKey( map, false );
     }
 
-    // stylus -> left mouse button on bottom screen coordinates
     bool touching = keysHeld() & KEY_TOUCH;
+    touchPosition touch = {};
+    if ( touching )
+        touchRead( &touch );
+    if ( QueueTouch( touching, touch.px, touch.py ) )
+        return;
+
+    // stylus -> left mouse button on bottom screen coordinates
     if ( touching )
     {
-        touchPosition touch;
-        touchRead( &touch );
         int x = touch.px, y = touch.py;
 
         SDL_Event e;
@@ -764,6 +801,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
     {
         NDS_POLYS( NDS_POLY_BOTTOM );
         nds_HudEndFrame();
+        nds_KeyboardEndFrame();
         nds_BottomFrame();
     }
     nds_NetPoll();

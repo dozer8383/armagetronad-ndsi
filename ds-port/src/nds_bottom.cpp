@@ -33,6 +33,7 @@ uint8_t s_logColor[LOG_ROWS][LOG_COLS];
 int     s_logCol = 0;
 uint8_t s_logPen = NDS_COLOR_TEXT;
 bool    s_logDirty = false;
+int     s_reserved = 0; // rows of pixels taken from its lower edge
 
 // escape sequences in log output: only colours (ESC [ n m) are honoured
 enum { ESC_NONE, ESC_START, ESC_PARAMS } s_esc = ESC_NONE;
@@ -65,13 +66,15 @@ void DrawGlyph( int x, int y, uint8_t c, unsigned ch )
 
 void RedrawLog()
 {
-    memset( &s_fb[NDS_LOG_TOP][0], NDS_COLOR_BACKGROUND, ( SH - NDS_LOG_TOP ) * SW );
-    for ( int r = 0; r < LOG_ROWS; ++r )
+    int const height = SH - NDS_LOG_TOP - s_reserved;
+    int const first = LOG_ROWS - height / NDS_FONT_H; // the newest lines
+    memset( &s_fb[NDS_LOG_TOP][0], NDS_COLOR_BACKGROUND, height * SW );
+    for ( int r = first; r < LOG_ROWS; ++r )
         for ( int col = 0; col < LOG_COLS; ++col )
             if ( s_logText[r][col] != ' ' )
-                DrawGlyph( col * NDS_FONT_W, NDS_LOG_TOP + r * NDS_FONT_H,
+                DrawGlyph( col * NDS_FONT_W, NDS_LOG_TOP + ( r - first ) * NDS_FONT_H,
                            s_logColor[r][col], (uint8_t)s_logText[r][col] );
-    MarkDirty( NDS_LOG_TOP, SH - NDS_LOG_TOP );
+    MarkDirty( NDS_LOG_TOP, height );
     s_logDirty = false;
 }
 
@@ -263,8 +266,16 @@ void nds_LogWrite( char const * text, size_t len )
         nds_BottomFlush();
 }
 
+void nds_BottomReserve( int rows )
+{
+    nds_BottomFill( 0, SH - rows, SW, rows, NDS_COLOR_BACKGROUND );
+    s_reserved = rows;
+    s_logDirty = true;
+}
+
 void nds_BottomNoMoreFrames( void )
 {
+    nds_BottomReserve( 0 );
     s_noMoreFrames = true;
     nds_BottomFlush();
 }

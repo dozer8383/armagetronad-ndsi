@@ -5,7 +5,8 @@
  *                            status row
  *   y   NDS_LOG_TOP-2        separator line
  *   y   NDS_LOG_TOP .. 191   log: stdout/stderr in the game's small font
- *                            (5x9 cells, 51 x 10 characters)
+ *                            (5x9 cells, 51 x 10 characters); or touch
+ *                            buttons and keyboard (nds_keyboard.cpp)
  */
 #ifndef NDS_BOTTOM_H
 #define NDS_BOTTOM_H
@@ -44,6 +45,9 @@ int  nds_BottomText( int x, int y, uint8_t color, char const * utf8 ); /* return
 int  nds_BottomTextWidth( char const * utf8 );
 void nds_BottomSetColor( uint8_t index, uint16_t rgb15 );
 void nds_BottomFlush( void );
+
+/* Takes that many rows at the lower edge from the log (0: gives them back). */
+void nds_BottomReserve( int rows );
 
 /* The game won't swap frames any more: show what's written to the log right away. */
 void nds_BottomNoMoreFrames( void );

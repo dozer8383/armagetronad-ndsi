@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifdef __NDS__
 // progress report on the bottom screen (ds-port/src/nds_main.cpp)
 #include "nds_port.h"
+#include "nds_keyboard.h"
 #include <stdio.h>
 #define NDS_CHECKPOINT( what ) nds_Checkpoint( what )
 #else
@@ -4581,6 +4582,10 @@ bool gGame::GameLoop(bool input){
 
 #ifndef DEDICATED
     if (input){
+#ifdef __NDS__
+        if ( !uMenu::MenuActive() )
+            nds_TouchButtons( sn_GetNetState() != nSTANDALONE, true );
+#endif
         su_HandleDelayedEvents();
 
         SDL_Event tEvent;

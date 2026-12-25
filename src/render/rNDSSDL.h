@@ -131,6 +131,8 @@ enum SDL_Scancode
     // DS buttons without a keyboard equivalent
     SDL_SCANCODE_DS_A = 240, SDL_SCANCODE_DS_B, SDL_SCANCODE_DS_X, SDL_SCANCODE_DS_Y,
     SDL_SCANCODE_DS_L, SDL_SCANCODE_DS_R, SDL_SCANCODE_DS_START, SDL_SCANCODE_DS_SELECT,
+    // buttons on the touch screen (ds-port/src/nds_keyboard.cpp)
+    SDL_SCANCODE_DS_CHAT, SDL_SCANCODE_DS_CONSOLE,
 
     SDL_NUM_SCANCODES = 256
 };
@@ -260,7 +262,7 @@ union SDL_Event
 
 // SDL_PumpEvents reads buttons and touch screen (libnds scanKeys/touchRead)
 // and queues keyboard events for button changes and mouse events for the
-// stylus (bottom screen coordinates, 256x192).
+// stylus (bottom screen coordinates, 256x192) where there's no touch keyboard or button.
 void SDL_PumpEvents( void );
 int  SDL_PollEvent( SDL_Event * event );   // pumps if the queue is empty
 int  SDL_WaitEvent( SDL_Event * event );   // waits for vblank between pumps
@@ -270,7 +272,8 @@ int  SDL_PushEvent( SDL_Event * event );
 typedef int ( *SDL_EventFilter )( void * userdata, SDL_Event * event );
 void SDL_SetEventFilter( SDL_EventFilter filter, void * userdata );
 
-// text input: no keyboard yet; these only track the state
+// text input: these only track the state. The touch keyboard (nds_keyboard.h) shows up
+// when a text field is drawn as selected, and queues SDL_TEXTINPUT and key events.
 void SDL_StartTextInput( void );
 void SDL_StopTextInput( void );
 

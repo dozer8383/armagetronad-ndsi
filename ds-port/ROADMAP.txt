@@ -19,8 +19,8 @@ Phase 1 - menus to the main menu
   1.2 Menu input: D-pad moves, A selects, B/Start backs out. Pick English,
       get through the first-run player setup to the main menu.
   1.3 DONE: first setup prefills the name with the console's user name and
-      saves the configuration right away. Full text entry needs a keyboard
-      (phase 5).
+      saves the configuration right away. Full text entry: the touch
+      keyboard (5.3).
   1.4 Menu layout pass for 256x192: font size per element, item spacing,
       titles and help text that fit; remove desktop-only items (resolution,
       fullscreen, filtering, mouse).
@@ -79,7 +79,7 @@ Phase 5 - sound and the bottom screen
       time; engine sound pitch follows speed, turn/explosion/announcer.
   5.2 Music: stream the four tracks from NitroFS (ADPCM/PCM via maxmod
       streaming), title track in menus, playlist in game.
-  5.3 Bottom screen extras: on-screen keyboard for names/chat, scoreboard or
+  5.3 Bottom screen extras: on-screen keyboard for names/chat (DONE), scoreboard or
       minimap in the lower half of release builds (HUD layout from 2.4).
 
 Phase 6 - real hardware

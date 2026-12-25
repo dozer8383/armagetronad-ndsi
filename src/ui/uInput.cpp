@@ -522,6 +522,23 @@ public:
 // we need just one
 static tConfItem_key x;
 
+#ifdef __NDS__
+void su_NDSBindTouchButtons()
+{
+    struct { int scancode; char const * line; } const binds[] = {
+        { SDL_SCANCODE_DS_CHAT, "KEYBOARD SCANCODE_DS_CHAT PLAYER_BIND CHAT 1" },
+        { SDL_SCANCODE_DS_CONSOLE, "KEYBOARD SCANCODE_DS_CONSOLE PLAYER_BIND CONSOLE_INPUT 0" } };
+    for ( auto const & b : binds )
+    {
+        if ( su_GetKeyInput().sdl_keys[ b.scancode ]->GetBind() )
+            continue;
+        tCurrentAccessLevel level( tAccessLevel_Owner, true );
+        std::istringstream line( b.line );
+        tConfItemBase::LoadLine( line );
+    }
+}
+#endif
+
 static uAction *s_playerActions;
 static uAction *s_cameraActions;
 static uAction *s_globalActions;

@@ -60,6 +60,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 #include "rRender.h"
+#ifdef __NDS__
+#include "nds_keyboard.h"
+#endif
 #include "rSDL.h"
 #endif
 
@@ -874,6 +877,9 @@ void uMenuItemString::Render(REAL x,REAL y,
     if (selected){
         cmode=1;
         if (counter & 32) cmode=2;
+#ifdef __NDS__
+        nds_KeyboardText( content->c_str(), realCursorPos );
+#endif
     }
 
     // unslected items with COLOR_SHOW should be rendered with COLOR_USE

@@ -51,7 +51,8 @@ Input (rNDSSDL.cpp, verified in melonDS)
   Time: ARM9 timer 2 at 32728 Hz (timer 3 = DSWiFi, 0/1 = cpuStartTiming);
   NDS_GetMicroseconds() for the game clock.
   TODO: DS default bindings (config loads sdl2/default.cfg; add DS_* binds, e.g.
-  L/R turn, Start = INGAME_MENU, Select = SCORE); text entry (software keyboard).
+  L/R turn, Start = INGAME_MENU, Select = SCORE).
+  Text entry: touch keyboard, ds-port/src/nds_keyboard.cpp.
 
 Video (rNDSSDL.cpp, verified with the test ROM)
   One window = the top screen, 256x192, always fullscreen and shown; one display mode.
@@ -126,4 +127,4 @@ Game ROM (ds-port/game, verified booting in melonDS DS mode up to the configurat
 
 Separate tasks
   Sound: maxmod backend behind rNDSSDL_mixer.h.
-  Text entry: software keyboard for names/chat. DS default key bindings.
+  DS default key bindings.

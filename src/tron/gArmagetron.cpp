@@ -873,6 +873,9 @@ int main(int argc,char **argv){
 
         eLadderLogInitializer ladderlog;
         st_LoadConfig();
+#ifdef __NDS__
+        su_NDSBindTouchButtons();
+#endif
         NDS_CHECKPOINT( "configuration" );
 
         // migrate user configuration from previous versions
