@@ -71,6 +71,13 @@ endif
 LIBDIRS		:= $(DEPS)/libxml2-arm9 $(DEPS)/dswifi $(BLOCKSDS)/libs/maxmod
 LDFLAGS		:= -L$(DEPS)/protobuf-arm9 -Wl,--wrap=sqrtf
 
+# Code that waits a lot for the cache, but doesn't fit into ITCM, runs in NWRAM
+# (ds-port/src/nds_nwram.cpp). nwram.txt lists it; ds-port/tools/nwram.py chooses it
+# from a profile. NWRAM=0: build without, for loaders that lock it.
+ifneq ($(NWRAM),0)
+LDFLAGS		+= -Wl,--wrap=cothread_start
+endif
+
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
 # Hot spots of the simulation (grid walking, collisions, AI) and of drawing
@@ -110,6 +117,15 @@ $(ELF): $(ITCM_STAMP) $(DSPORT)/deps/dswifi/lib/libdswifi9.a
 $(ITCM_STAMP): $(filter-out $(SOFTFLOAT_OBJS),$(OBJS)) itcm.txt $(DSPORT)/tools/itcm.py
 	@echo "  ITCM    itcm.txt"
 	$(V)python3 $(DSPORT)/tools/itcm.py apply itcm.txt $(filter %.o,$^) && touch $@
+
+ifneq ($(NWRAM),0)
+$(ELF): build/nwram.ld
+$(ELF): LDFLAGS := $(subst -specs=$(SPECS),-specs=build/nwram.specs,$(LDFLAGS))
+build/nwram.ld: nwram.txt $(DSPORT)/tools/nwram.py
+	@echo "  NWRAM   nwram.txt"
+	@mkdir -p $(@D)
+	$(V)python3 $(DSPORT)/tools/nwram.py script nwram.txt build/nwram
+endif
 
 # stage the data if missing; rebuild the ROM when staged files change
 $(NITROFSDIR):

@@ -31,7 +31,8 @@ bool IsCode( uint32_t a )
 {
     a &= ~1u;
     return ( a >= (uint32_t)__text_start && a < (uint32_t)__text_end )
-        || ( a >= 0x01ff0000 && a < 0x01ff8000 ); // ITCM
+        || ( a >= 0x01ff0000 && a < 0x01ff8000 )  // ITCM
+        || ( a >= 0x03700000 && a < 0x03780000 ); // NWRAM
 }
 
 } // namespace
