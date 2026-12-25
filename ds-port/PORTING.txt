@@ -128,5 +128,4 @@ Game ROM (ds-port/game, verified booting in melonDS DS mode up to the configurat
   ImagePath in melonDS.toml (the ROM sees it as fat:).
 
 Separate tasks
-  Music behind rNDSSDL_mixer.h.
   DS default key bindings.

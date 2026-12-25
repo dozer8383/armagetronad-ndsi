@@ -777,6 +777,10 @@ float eTeam::RankingGraph( float y, int MAX ){
                 rows = MAX + 1;
             se_ndsTableBox( y, rows + 1 );
         }
+        {
+        eNDSTableRow header( eNDSTableRow::TEAMS, y, 1 );
+        if ( !header.Drawn() )
+        {
 #endif
         tColoredString name;
         name << tColoredString::ColorString(1.,.5,.5)
@@ -791,6 +795,10 @@ float eTeam::RankingGraph( float y, int MAX ){
         tColoredString alive;
         alive << tOutput("$team_scoretable_alive");
         DisplayText(xAlive, y, textH, alive.c_str(), sr_fontScoretable, -1);
+#ifdef __NDS__
+        }
+        }
+#endif
         y-=rowH;
 
         int max = teams.Len();
@@ -800,6 +808,18 @@ float eTeam::RankingGraph( float y, int MAX ){
         }
         for(int i=0;i<max;i++){
             eTeam *t = teams(i);
+#ifdef __NDS__
+            unsigned int key = eNDSTableRow::Hash( 2166136261u, t );
+            key = eNDSTableRow::Hash( key, (unsigned int)t->score );
+            key = eNDSTableRow::Hash( key, (unsigned int)t->NumActivePlayers() );
+            key = eNDSTableRow::Hash( key, (unsigned int)t->AlivePlayers() );
+            eNDSTableRow row( eNDSTableRow::TEAMS + 1 + i, y, key );
+            if ( row.Drawn() )
+            {
+                y -= rowH;
+                continue;
+            }
+#endif
             tColoredString name;
             name << ColorString(t) << t->Name();
 #ifdef __NDS__

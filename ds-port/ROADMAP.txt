@@ -77,8 +77,7 @@ Phase 4 - performance to 30 fps in game
 Phase 5 - sound and the bottom screen
   5.1 DONE (melonDS): sound effects, engine pitch follows speed, turn/explosion/
       announcer. On libnds' sound messages, not maxmod (HANDOFF, section 8).
-  5.2 Music: the four tracks as ADPCM, loaded into RAM as a whole; title track in
-      menus, playlist in game.
+  5.2 Music: dropped, the user doesn't want it.
   5.3 Bottom screen extras: on-screen keyboard for names/chat (DONE), scoreboard or
       minimap in the lower half of release builds (HUD layout from 2.4).
 

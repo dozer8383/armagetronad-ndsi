@@ -464,6 +464,12 @@ into the grid 4.1, PassEdge 2.2.
 
 ### Next tasks, in order
 
+The user's list of 2026-12-25, one per turn, before the speed tasks below:
+- Player list with a transparent background: done, see section 8.
+- **Next: server browser.** The user's idea: details of the selected server in the upper half of
+  the bottom screen, so that the top screen has room for the list itself.
+- **Then: closing the lid.** The console flashes between sleep and wake until it crashes.
+
 0. **Console test** of 9c042e4 or later, with `MAX_FPS 60`: sound (never heard on the console
    yet), touch keyboard, a local round, 10 minutes or more online. Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
    for text glitches (see "Speed work of 2026-12-24"). The log's "names" time is wrong in some
@@ -508,6 +514,7 @@ into the grid 4.1, PassEdge 2.2.
 | out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash in long deathmatch rounds, reported by the user. Emulated deathmatch, before: one of two runs crashed after 3.2 minutes, the other had 1.3 MB left after 5.8; ~5 fps at the end. After: three runs of 6.3–6.5 minutes, never below 7 MB, 14–21 fps at the end. Not tried on the console yet |
 | cheaper cycle steps | trail renderers no longer move through the grid, no heap memory and no repeated face checks in `Move`, float comparisons as integers, buttons polled with one register read, ITCM chosen again (below) | cache simulation, simulation time per cycle and frame: deathmatch 2.01 → 1.54 ms (busiest quarter 2.33 → 1.83, 2 runs each), server 1 1.98 → 1.56 (2.22 → 2.01, 4 and 3 runs), server 2 2.54 → 2.48 (4.00 → 3.71, 3 and 2 runs: within the noise) |
 | crash to the DSi menu | message cache purged again after 65536 messages, dead cycles let go of the grid, errors stay readable (below) | emulated deathmatch across message 65536: before, out of memory after 6–11 minutes; now 8 runs of ~15 minutes, never below 5.2 MB, back to ~8.5 MB after every round. Not tried on the console yet |
+| player list | its rows kept as display lists (section 8) | cache simulation, deathmatch, list open: 16 → 1.4 ms per frame for the list; 26 fps before (2 runs), 35 after (2 runs, with more cycles alive) |
 
 The start of an online game in detail:
 - The first frame of the first round parsed the 23 KB cockpit file twice (names
@@ -868,9 +875,16 @@ values):
   resource.armagetronad.net (HTTP); the log shows "Can't download". The
   game's downloader has no DS path. `tResourceManager` (used from
   `src/tron/gParser.cpp` / `gStuff.cpp`) is where to start.
-- Server browser layout is cramped. The user deferred it: "Layout later".
+- Server browser layout is cramped. Now next, see "Next tasks" in section 7.
   Treat it like the player list (`src/engine/eNDSScoreTable.h`): pixel
   columns, 11 px rows, clipped names.
+- **Player list (Select)**: no box behind it since 2026-12-25, because the user keeps it open
+  while playing. `NDS_SCORETABLE_BACKGROUND` 0..1 is the box's opacity (it was .7). Each row is a
+  display list, `eNDSTableRow` in `eNDSScoreTable.h`: the 50-75 texts didn't fit into the cache
+  of 24 in rFont.cpp, which laid out all of them every frame. **What a row shows has to be in its
+  key**, or it is up to 2 seconds late.
+  Known overlaps, older than this: more than 7 console lines run into the table, and the
+  "Scores" label and tutorial hints into its last rows.
 - **Sound effects work in melonDS (2026-12-25), not heard on the console yet.** Engines, turns,
   explosions, 3-2-1-GO, zone spawn. No maxmod: starting a sound there makes the ARM9 wait for
   the ARM7, and its mixer isn't needed. `ds-port/src/nds_sound.cpp` implements the part of
@@ -886,7 +900,7 @@ values):
     and high are the same on the DS.
   - Tests: `MELON_AUDIO=file melonrun.py ...` records raw samples (s16le, 48 kHz, stereo).
     Without it the emulator is silent.
-- **Music: next.** Plan: the longest track is 88 s, 1 MB as mono IMA ADPCM at 22 kHz, which the
+- **Music: not wanted** (user, 2026-12-25: "Don't worry about music"). If ever: the longest track is 88 s, 1 MB as mono IMA ADPCM at 22 kHz, which the
   hardware decodes. So load a whole track into RAM between rounds (9.8 MB are free) instead of
   streaming: no SD card access while playing. The `Mix_*Music` functions are empty; tracks "load",
   but never play.

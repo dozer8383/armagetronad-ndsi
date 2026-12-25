@@ -7117,6 +7117,12 @@ static bool se_alreadyDisplayedScores = false;
 
 static bool show_scores=false;
 
+#ifdef __NDS__
+// (none by default: the table can stay on while playing)
+float se_ndsTableBackground = 0;
+static tSettingItem< float > se_ndsTableBackgroundConf( "NDS_SCORETABLE_BACKGROUND", se_ndsTableBackground );
+#endif
+
 void ePlayerNetID::DisplayScores()
 {
     if( !show_scores || !se_mainGameTimer || se_alreadyDisplayedScores )
@@ -7143,6 +7149,7 @@ void ePlayerNetID::DisplayScores()
     if (sr_glOut){
         ::Color(1,1,1);
 #ifdef __NDS__
+        eNDSTableRow::NewFrame();
         // below the console lines; 11 pixel rows
         float y = se_ndsTableTop();
         int maxPlayers = 9;
@@ -7296,6 +7303,10 @@ float ePlayerNetID::RankingGraph( float y, int MAX ){
                 rows = MAX + 1; // "..."
             se_ndsTableBox( y, rows + 1 );
         }
+        {
+        eNDSTableRow header( 0, y, 1 );
+        if ( !header.Drawn() )
+        {
 #endif
         tColoredString name;
         name << tColoredString::ColorString(1.,.5,.5)
@@ -7317,6 +7328,10 @@ float ePlayerNetID::RankingGraph( float y, int MAX ){
         team << tOutput("$player_scoretable_team");
 #endif
         DisplayText(xTeam, y, textH, team.c_str(), sr_fontScoretable, -1);
+#ifdef __NDS__
+        }
+        }
+#endif
         y-=rowH;
 
         int max = se_PlayerNetIDs.Len();
@@ -7333,6 +7348,20 @@ float ePlayerNetID::RankingGraph( float y, int MAX ){
 
         for(int i=0;i<max;i++){
             ePlayerNetID *p=se_PlayerNetIDs(i);
+
+#ifdef __NDS__
+            unsigned int key = eNDSTableRow::Hash( 2166136261u, p );
+            key = eNDSTableRow::Hash( key, p->CurrentTeam() );
+            key = eNDSTableRow::Hash( key, (unsigned int)p->score );
+            key = eNDSTableRow::Hash( key, ( p->Object() && p->Object()->Alive() ? 1u : 0u ) | ( p->IsActive() ? 2u : 0u ) |
+                                           ( p->chatting_ ? 4u : 0u ) | ( se_warmup.IsWarmupMode() && p->ready ? 8u : 0u ) );
+            eNDSTableRow row( i + 1, y, key, int( p->ping * 1000 ) );
+            if ( row.Drawn() )
+            {
+                y -= rowH;
+                continue;
+            }
+#endif
 
             tColoredString prefix;
             if(p->chatting_)
