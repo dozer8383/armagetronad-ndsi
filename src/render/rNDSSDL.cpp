@@ -738,12 +738,47 @@ void SDL_GL_GetDrawableSize( SDL_Window * window, int * w, int * h )
 
 int SDL_GL_SetSwapInterval( int interval ) { return interval == 1 ? 0 : -1; }
 
-static bool sr_ndsProfileLog = false;
-static tSettingItem<bool> sr_ndsProfileLogConf( "NDS_PROFILE_LOG", sr_ndsProfileLog );
+// 1: on. 2: into the file every second, for benchmarks (the emulator is killed at the end)
+static int sr_ndsProfileLog = 0;
+static tSettingItem<int> sr_ndsProfileLogConf( "NDS_PROFILE_LOG", sr_ndsProfileLog );
 
-// appends the profile of the last period to the log file: totals in
-// microseconds (:number of scopes), see rNDSProfile.h for the buckets
 ndsLagState nds_lag;
+
+// Lines of the profile log that aren't in the file yet. Opening, writing and closing it
+// takes ~50 ms on the console, and a write to the SD card can hang for good (HANDOFF,
+// "Online freezes in detail"), so that isn't done each second.
+static char *   sr_ndsLogText = 0;
+static size_t   sr_ndsLogSize = 0;
+static size_t const sr_ndsLogMax = 128 * 1024; // about two minutes
+
+void sr_ndsFlushProfileLog()
+{
+    if ( !sr_ndsLogSize )
+        return;
+    size_t const size = sr_ndsLogSize;
+    sr_ndsLogSize = 0;
+    char path[64];
+    snprintf( path, sizeof( path ), "%s/profile.txt", nds_UserDir() );
+    if ( FILE * f = fopen( path, "a" ) )
+    {
+        fwrite( sr_ndsLogText, 1, size, f );
+        fclose( f );
+    }
+}
+
+static void AddToProfileLog( char const * format, ... ) __attribute__(( format( printf, 1, 2 ) ));
+static void AddToProfileLog( char const * format, ... )
+{
+    va_list args;
+    va_start( args, format );
+    int const n = vsnprintf( sr_ndsLogText + sr_ndsLogSize, sr_ndsLogMax - sr_ndsLogSize, format, args );
+    va_end( args );
+    if ( n > 0 && sr_ndsLogSize + n < sr_ndsLogMax )
+        sr_ndsLogSize += n;
+}
+
+// adds the profile of the last period to the log: totals in
+// microseconds (:number of scopes), see rNDSProfile.h for the buckets
 
 static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, unsigned other, int polygons,
                               int keptPolys, int keptVertices, int overflows )
@@ -752,34 +787,38 @@ static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, 
                                           "sensor", "move", "findface", "passedge" };
     static_assert( sizeof( names ) / sizeof( names[0] ) == NDS_PROF_COUNT, "names don't match the buckets" );
 
-    char path[64];
-    snprintf( path, sizeof( path ), "%s/profile.txt", nds_UserDir() );
-    // (closed each time, so nothing is lost when the console is switched off)
-    FILE * f = fopen( path, "a" );
-    if ( !f )
+    if ( !sr_ndsLogText && !( sr_ndsLogText = static_cast< char * >( malloc( sr_ndsLogMax ) ) ) )
         return;
     // (walks the heap, slow: every 10 seconds)
     static unsigned freeHeap = 0, lines = 0;
     if ( lines++ % 10 == 0 )
         freeHeap = nds_FreeHeap();
-    fprintf( f, "frames %d period %u worst %u polygons %d heap %u other %u", frames, period, worstFrame, polygons,
+    AddToProfileLog( "frames %d period %u worst %u polygons %d heap %u other %u", frames, period, worstFrame, polygons,
              freeHeap, other );
     for ( int i = 0; i < NDS_PROF_COUNT; ++i )
-        fprintf( f, " %s %u:%u", names[i], nds_prof.total[i], nds_prof.count[i] );
+        AddToProfileLog( " %s %u:%u", names[i], nds_prof.total[i], nds_prof.count[i] );
     // parts of the picture: microseconds:polygons
     static char const * const parts[] = { "floor", "rim", "cyclemodels", "trails", "names", "effects", "gpuwait", "hud", "bottom" };
     static_assert( sizeof( parts ) / sizeof( parts[0] ) == NDS_POLY_COUNT, "names don't match the buckets" );
     for ( int i = 0; i < NDS_POLY_COUNT; ++i )
-        fprintf( f, " %s %u:%u", parts[i], nds_polys.time[i], nds_polys.total[i] );
+        AddToProfileLog( " %s %u:%u", parts[i], nds_polys.time[i], nds_polys.total[i] );
     // what the hardware kept of the fullest frame, frames where it ran full
-    fprintf( f, " kept %d keptvertices %d overflows %d", keptPolys, keptVertices, overflows );
+    AddToProfileLog( " kept %d keptvertices %d overflows %d", keptPolys, keptVertices, overflows );
     // milliseconds; packets that arrived but found the receive queue full
-    fprintf( f, " lag %d ping %d rxlost %u", nds_lag.count ? int( nds_lag.sum * 1000 / nds_lag.count ) : 0,
+    AddToProfileLog( " lag %d ping %d rxlost %u\n", nds_lag.count ? int( nds_lag.sum * 1000 / nds_lag.count ) : 0,
              int( nds_lag.ping * 1000 ), nds_NetPacketsLost() );
     nds_lag.sum = 0;
     nds_lag.count = 0;
-    fputc( '\n', f );
-    fclose( f );
+
+    // Into the file where it doesn't disturb: after a pause anyway (start of a round,
+    // loading), every 10 seconds in the menus. Otherwise when the memory is nearly full.
+    static int waiting = 0;
+    bool const playing = nds_prof.count[NDS_PROF_SIM_CYCLES] > 0;
+    if ( sr_ndsProfileLog > 1 || worstFrame > 250000 || ( !playing && ++waiting >= 10 ) || sr_ndsLogSize > sr_ndsLogMax - 4096 )
+    {
+        waiting = 0;
+        sr_ndsFlushProfileLog();
+    }
 }
 
 void SDL_GL_SwapWindow( SDL_Window * )
@@ -884,7 +923,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
                   nds_prof.total[NDS_PROF_NET] / perFrame, ( nds_prof.total[NDS_PROF_SIM] + simParts ) / perFrame,
                   nds_prof.total[NDS_PROF_DRAW] / perFrame, nds_prof.total[NDS_PROF_WAIT] / perFrame,
                   other / perFrame, nds_NetConnected() ? "" : nds_NetTag() );
-        nds_NetNotesToFile( sr_ndsProfileLog );
+        nds_NetNotesToFile( sr_ndsProfileLog != 0 );
         if ( sr_ndsProfileLog )
             sr_ndsLogProfile( frames, period, worstFrame, other, sentSum, keptPolys, keptVertices, overflows );
         keptPolys = keptVertices = overflows = 0;

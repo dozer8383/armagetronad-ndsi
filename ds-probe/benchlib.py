@@ -134,7 +134,7 @@ def onl(rom, name, secs=100, pre=''):
 def loca(rom, name, secs=100, cfg=''):
     """local game with 10 AIs"""
     return (f'MELON_ROM={S}{rom} timeout {secs + 100} python3 ../tools/melonrun.py '
-            f'--cfg "NDS_PROFILE_LOG 1;SP_NUM_AIS 10;SP_AUTO_AIS 0;SP_MIN_PLAYERS 11;{cfg}" boot setup nav-local sleep:{secs} shot:{name}; '
+            f'--cfg "NDS_PROFILE_LOG 2;SP_NUM_AIS 10;SP_AUTO_AIS 0;SP_MIN_PLAYERS 11;{cfg}" boot setup nav-local sleep:{secs} shot:{name}; '
             f'mcopy -o -i $MELON_SD ::/data/armagetronad/profile.txt {S}{name}.txt; mv {name}.png {S}; rm -f {name}-*.png')
 
 

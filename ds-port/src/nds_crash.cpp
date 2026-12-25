@@ -89,6 +89,8 @@ void nds_InstallCrashHandler( void )
 
 // ---- the game stands still, but nothing crashed ----
 
+void sr_ndsFlushProfileLog(); // src/render/rNDSSDL.cpp
+
 namespace
 {
 
@@ -126,6 +128,7 @@ int WatchdogThread( void * )
                 (unsigned long)s_mainThread->wait_signal_id, text );
         nds_NetNote( "%s: no frame for 20 s: 3D %d irq %lx signal %lx: %s", nds_Build, int( ( GFX_STATUS >> 27 ) & 1 ),
                      (unsigned long)s_mainThread->wait_irq_mask, (unsigned long)s_mainThread->wait_signal_id, text );
+        sr_ndsFlushProfileLog();
     }
     return 0;
 }
