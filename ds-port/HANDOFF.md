@@ -83,8 +83,8 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
   only "Exit Game" leaves, through `nds_Exit` (saves, then `_exit`).
   In melonDS the reset itself freezes, also for a ROM that calls `_exit` right after startup, so
   test "Exit Game" on the console only. The user reported no problem with it there.
-- **Which ROM is where** (2026-12-26): GitHub has dsi-v1.0 (f163446). a93c50f has the map download; not
-  pushed or released, and not tried on the console yet.
+- **Which ROM is where** (2026-12-26): GitHub has dsi-v1.1 = a93c50f, the ROM the user tested on the
+  console ("it works great"), map download included.
 - The user has tested everything on the console with 2d04756 ("I've tested everything", 2026-12-26);
   no details or new speed measurement were given.
 - **Release dsi-v1.0** (2026-12-26): tag `dsi-v1.0`, ROM and third-party licences attached. The only
@@ -949,7 +949,7 @@ values):
   the client calls that "not found" (the PC version saves the page as the map).
   Tested in melonDS: maps from the repository, Chicago Sumobar and another internet server, a slow
   answer behind a redirect, and as failures a cut-off, a hanging, an endless answer and https.
-  Not on the console yet. The game stands still while downloading (0.2-0.7 s in melonDS).
+  Works on the console (user, 2026-12-26). The game stands still while downloading (0.2-0.7 s in melonDS).
   Risk: it writes to the SD card while Wi-Fi is on (section 1, startup hang).
 - **Server browser** (2026-12-25, `gServerBrowser.cpp`, DS parts): 15 rows of 11 px on the top screen
   (before, rows were 6 px apart for a 9 px font), pixel columns, a bar behind the selected row.
