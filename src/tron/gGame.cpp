@@ -2504,7 +2504,27 @@ void MainMenu(bool ingame){
     else
         title << "$ingame_menu_text";
 
+#ifdef __NDS__
+    // B and Start leave a menu, but the main menu only with "Exit Game": pressed once
+    // too often, they would end the program.
+    class gMainMenu: public uMenu
+    {
+    public:
+        gMainMenu( tOutput const & title, bool ingame ): uMenu( title, false ), ingame_( ingame ){}
+    protected:
+        void HandleEvent( SDL_Event event ) override
+        {
+            if ( !ingame_ && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE )
+                return;
+            uMenu::HandleEvent( event );
+        }
+    private:
+        bool ingame_;
+    };
+    gMainMenu MainMenu( title, ingame );
+#else
     uMenu MainMenu(title,false);
+#endif
 
     if (ingame)
         sg_IngameMenu = &MainMenu;

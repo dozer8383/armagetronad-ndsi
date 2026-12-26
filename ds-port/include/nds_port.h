@@ -37,6 +37,10 @@ void nds_LidPoll( void );
 /* Waits until the lid is open again, with everything off and the clock standing still. */
 void nds_LidWait( void );
 
+/* Leaves the program: back to the loader, or resets the console if there is none to
+ * return to. Doesn't run destructors or atexit functions. Doesn't return. */
+void nds_Exit( void ) __attribute__(( noreturn ));
+
 /* Selects the log console (used by the crash report). */
 void nds_ShowLog( void );
 

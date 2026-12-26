@@ -75,6 +75,17 @@ extern "C" void systemErrorExit( int rc )
         swiWaitForVBlank();
 }
 
+void nds_Exit( void )
+{
+    nds_ShowLog();
+    // (should the reset hang, this is what stays on the screen)
+    printf( "\nSettings saved. You can turn the console off.\n" );
+    nds_NetDisconnect();
+    for ( int i = 0; i < 30; ++i ) // for the ARM7 and the text
+        swiWaitForVBlank();
+    _exit( 0 );
+}
+
 extern "C" char const nds_Build[] =
 #include "../gen/nds_build.inc"
     ;

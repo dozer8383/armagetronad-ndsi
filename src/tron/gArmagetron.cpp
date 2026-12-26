@@ -1049,6 +1049,11 @@ int main(int argc,char **argv){
                     nds_NetInit();
 #endif
                     MainMenu();
+#ifdef __NDS__
+                    // (the clean-up below isn't needed before a reset)
+                    st_SaveConfig();
+                    nds_Exit();
+#endif
 
                     // remove all players
                     for ( int i = se_PlayerNetIDs.Len()-1; i>=0; --i )
