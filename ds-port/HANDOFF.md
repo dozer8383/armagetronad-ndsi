@@ -78,8 +78,13 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
     the whole ARM7 is stuck, "runs" and "missing" only its SD card code.
   - The watchdog itself could freeze a slow start: it fired after 20 s without a frame and printed
     into a line being printed. Reproduced in melonDS; now `nds_Checkpoint` calls `nds_Alive`.
-- **Which ROM is where** (2026-12-26): 99f102c runs on the console and gets past startup. Newer
-  commits up to this one only add the watchdog fix and the README.
+- **Start (or B) in the main menu "crashed" the console** (user's report, 2026-12-26). They mean
+  Escape, which ended the program there. Now the main menu ignores them (`gMainMenu` in gGame.cpp);
+  only "Exit Game" leaves, through `nds_Exit` (saves, then `_exit`).
+  **Open: does "Exit Game" work on the console?** In melonDS the reset itself freezes, also for a
+  ROM that calls `_exit` right after startup, so melonDS can't tell. If it hangs on the console
+  too, take the item out of the menu.
+- **Which ROM is where** (2026-12-26): 2d04756; see the report of `tocard.sh` for the card.
 - So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
   code, the log between rounds, sound, player list, server browser, lid.
 
