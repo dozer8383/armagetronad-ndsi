@@ -19,6 +19,8 @@
 #include <stdio.h>
 #include <string.h>
 
+extern bool nds_noSound; // nds_main.cpp
+
 namespace
 {
 
@@ -197,6 +199,15 @@ struct SoundHeader
 
 Mix_Chunk * Mix_LoadWAV( char const * file )
 {
+    // The console hung somewhere in here (784768e): one line per file and step, and
+    // L at startup leaves the sounds out.
+    if ( nds_noSound )
+    {
+        SDL_SetError( "no sound (L at startup)" );
+        return 0;
+    }
+    char const * name = strrchr( file, '/' );
+    nds_Checkpoint( name ? name + 1 : file );
     FILE * f = fopen( file, "rb" );
     if ( !f )
     {
@@ -210,6 +221,9 @@ Mix_Chunk * Mix_LoadWAV( char const * file )
     {
         // whole cache lines: the sound hardware doesn't see the data cache
         Uint8 * data = static_cast< Uint8 * >( memalign( 32, ( header.size + 31 ) & ~31u ) );
+        char step[48];
+        snprintf( step, sizeof( step ), " read %lu to %lx", (unsigned long)header.size, (unsigned long)data );
+        nds_Checkpoint( step );
         if ( data && fread( data, header.size, 1, f ) == 1 )
         {
             DC_FlushRange( data, header.size );
