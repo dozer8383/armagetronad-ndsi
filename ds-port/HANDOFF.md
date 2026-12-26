@@ -2,8 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of 53425f4 (2026-12-25): touch keyboard, far cycles
-every second frame, code in NWRAM, sound effects, transparent player list.
+are out of date; this file is current as of 7da2bcd (2026-12-25): touch keyboard, far cycles
+every second frame, code in NWRAM, sound effects, transparent player list, server browser.
 
 ## 1. The project
 
@@ -40,11 +40,11 @@ every second frame, code in NWRAM, sound effects, transparent player list.
   versions of this file blamed the ARM7 (BlocksDS #401). That was wrong, and no
   toolchain change is needed.
 - **Which ROM is where** (2026-12-25): the card got 9c042e4 (far cycles, NWRAM code, log
-  between rounds); no report from the console yet. 53425f4 (sound, player list) is built,
+  between rounds); no report from the console yet. 7da2bcd (sound, player list, server browser) is built,
   `ds-port/game/armagetronad-dsi.nds`, but **not on the card**: it wasn't plugged in. Run
   `tocard.sh` as soon as it is; that also fetches the log of 9c042e4.
 - So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
-  code, the log between rounds, sound, player list.
+  code, the log between rounds, sound, player list, server browser.
 
 ## 2. Working with this user (standing preferences)
 
@@ -293,7 +293,7 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 | Renderer | `src/render/rNDSRender.cpp` (rRenderer backend: packed GXFIFO display lists, world scale, software projection matrix stack), `rNDSGLCompat.h` (desktop-GL calls), `rNDSTexture.cpp` (.ntx), `rNDSFont.cpp` (5x9 bitmap font behind FTGL's interface) |
 | SDL stand-in | `src/render/rNDSSDL.cpp`: input, timer 2 clock (fixed-point µs/ms conversions), swap with pacing, status row |
 | Startup, crashes | `ds-port/src/nds_main.cpp` (startup, user dir, terminate handler), `nds_crash.cpp` / `nds_crash_s.s` (DSi-mode exception handler) |
-| Bottom screen | `ds-port/src/nds_bottom.cpp` (8 bpp bitmap, log, flush once per frame), `nds_hud.cpp` (meters, enemies/friends, fastest); fed by `cCockpit::RenderNDS` in `src/tron/cockpit/cCockpit.cpp`; `nds_keyboard.cpp` (touch keyboard, Chat and Console buttons) |
+| Bottom screen | `ds-port/src/nds_bottom.cpp` (8 bpp bitmap, log, flush once per frame), `nds_hud.cpp` (meters, enemies/friends, fastest); fed by `cCockpit::RenderNDS` in `src/tron/cockpit/cCockpit.cpp`; `nds_keyboard.cpp` (touch keyboard, Chat and Console buttons); `nds_details.cpp` (selected server) |
 | Wi-Fi | `ds-port/src/nds_net.cpp` |
 | Sound | `ds-port/src/nds_sound.cpp` behind `src/render/rNDSSDL_mixer.h`; `ds-port/tools/sndconv.py` (section 8) |
 | Player and team list | `src/engine/eNDSScoreTable.h`, used in ePlayer.cpp and eTeam.cpp (section 8) |
@@ -327,7 +327,7 @@ Wi-Fi (`nds_net.cpp`):
 
 Touch keyboard (`ds-port/src/nds_keyboard.cpp`, 2026-12-25):
 - `uMenuItemString::Render` hands over text and cursor when it's drawn as selected; that alone
-  shows the keyboard, in place of the log. The swap hides it when no field asked for it in a
+  shows the keyboard, in place of the log. (An item that overrides `Render` has to do it itself.) The swap hides it when no field asked for it in a
   frame. So every text field has it, without a list of them.
 - `SDL_PumpEvents` gives it the stylus first. Characters become SDL_TEXTINPUT; Del, OK, Cancel, Tab
   and the arrows become key events, so the game's own editing, completion and key repeat work.
@@ -481,20 +481,8 @@ into the grid 4.1, PassEdge 2.2.
 
 The user's list of 2026-12-25, one per turn, before the speed tasks below:
 - Player list with a transparent background: done, see section 8.
-- **Next: server browser.** The user's idea: details of the selected server in the upper half of
-  the bottom screen, so that the top screen has room for the list itself. Starting points, only
-  read so far (`src/tron/gServerBrowser.cpp`):
-  - `gServerMenu::Render` draws a row: columns at fixed fractions of the screen (name from -.9, ping,
-    users and score right-aligned at .6, .75, .9), height `text_height` .05, about 5 pixels for
-    a 9 pixel font. The menu's row positions are squeezed by `shrink` (.6) and `displace`.
-  - `gServerMenuItem::RenderBackground` draws the details below the list (players, address, version,
-    description, options, help) and takes the room for them from the list: `sg_requestBottom`,
-    `sg_menuBottom`, `SetBot`. `gBrowserMenuItem::RenderBackground` draws the header at .62.
-  - Bottom screen: rows 0 to 99 above the log (`NDS_LOG_TOP` 102), drawn with `nds_BottomText` and
-    `nds_BottomFill`; 5x9 font, 51 characters per line. The HUD's rows are free in menus, the status
-    row is in there too. To make the details go away by themselves do as the meters and the
-    keyboard do: handed over each frame, cleared by the swap when nobody did.
-- **Then: closing the lid.** The console flashes between sleep and wake until it crashes (user's
+- Server browser: done, see section 8.
+- **Next: closing the lid.** The console flashes between sleep and wake until it crashes (user's
   report). Only the libnds source was read so far (master, not 2.0.2), nothing tried:
   - The port has no code for the lid. libnds does it: its ARM7 program (`source/arm7/input.c`)
     counts frames with the lid closed, asks the ARM9 for sleep after 20 of them, and starts
@@ -507,8 +495,8 @@ The user's list of 2026-12-25, one per turn, before the speed tasks below:
     online with the lid closed is a question for the user.
   - Find out first whether melonDS can close the lid in a script.
 
-0. **Console test** of 53425f4 (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
-   keyboard, player list open, a local round, 10 minutes or more online. Sound, never heard on the
+0. **Console test** of 7da2bcd (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
+   keyboard, server browser (list, details, filter), player list open, a local round, 10 minutes or more online. Sound, never heard on the
    console: crackling, engines that go on between rounds, engines too loud next to the countdown.
    Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
    for text glitches (see "Speed work of 2026-12-24"). The log's "names" time is wrong in some
@@ -916,9 +904,24 @@ values):
   resource.armagetronad.net (HTTP); the log shows "Can't download". The
   game's downloader has no DS path. `tResourceManager` (used from
   `src/tron/gParser.cpp` / `gStuff.cpp`) is where to start.
-- Server browser layout is cramped: the next task, see section 7.
-  Treat it like the player list (`src/engine/eNDSScoreTable.h`): pixel
-  columns, 11 px rows, clipped names.
+- **Server browser** (2026-12-25, `gServerBrowser.cpp`, DS parts): 15 rows of 11 px on the top screen
+  (before, rows were 6 px apart for a 9 px font), pixel columns, a bar behind the selected row.
+  Bookmarked servers have a "B" in front of the name.
+  - The menu code still scrolls in its own coordinates (a row is .11); `gServerMenu::Row` turns that
+    into whole rows. `ROWS`, `SetTop` and `SetBot` belong together.
+  - Rows are display lists (`eNDSTableRow`, recorded at y = 0 and moved), so scrolling only draws
+    the new ones. What a row shows has to be in its key, as in the player list.
+  - Details of the selected server in the upper half of the bottom screen: full name, players (3 lines),
+    version, address, options. `ds-port/src/nds_details.cpp`, `nds_Details`; put together every
+    .5 s or when another server is selected. Any menu can use it. It has the names' colors
+    (palette entries 64-127), wraps, and cuts off with "...".
+  - The filter field had no touch keyboard, because it draws itself; now it has.
+  - Speed in the cache simulation, one run each: 30 fps before, 51 to 58 now, 60 while scrolling.
+  - Tested in melonDS with the real list: scrolling, sorting, filter, bookmarks, joining a server.
+    Not tested: the LAN browser (same code), the friends filter.
+  - Without a button on the DS: refresh the list (r) or one server (p), bookmark (b), score bias (+/-),
+    friends filter (m). The hint line on the bottom screen names only what works. X, Y, L, R and
+    Select are free in there. **Ask the user** whether to use them, e.g. X bookmark, Y refresh.
 - **Player list (Select)**: no box behind it since 2026-12-25, because the user keeps it open
   while playing. `NDS_SCORETABLE_BACKGROUND` 0..1 is the box's opacity (it was .7). Each row is a
   display list, `eNDSTableRow` in `eNDSScoreTable.h`: the 50-75 texts didn't fit into the cache
@@ -951,8 +954,8 @@ values):
 - **Music: not wanted** (user, 2026-12-25: "Don't worry about music"). The `Mix_*Music` functions are
   empty; tracks "load", but never play. If ever: the longest track is 88 s, 1 MB as mono IMA ADPCM
   at 22 kHz, which the hardware decodes, so a whole track fits into RAM (9.8 MB are free).
-- Touch keyboard: chat, console and the player's name fields are tested. The other text fields
-  (server name and address, bookmarks, friends, login, browser filter) use the same code, not
+- Touch keyboard: chat, console, the player's name and the browser's filter are tested. The other
+  text fields (server name and address, bookmarks, friends, login) use the same code, not
   tried yet. On the top screen a long line runs off the right edge (the keyboard shows the part
   around the cursor).
 - Texture matrix ignored (TEXGEN_OFF); cycles unlit. Both are in ROADMAP
@@ -999,6 +1002,7 @@ values):
 ## 10. Recent history (newest first)
 
 ```
+7da2bcd server browser: whole rows, details on the bottom screen, filter with the keyboard
 53425f4 player list without a background, rows kept as display lists
 e5fb5e4 sound effects
 9c042e4 profile log goes to the SD card between rounds, not every second
