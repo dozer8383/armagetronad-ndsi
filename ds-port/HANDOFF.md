@@ -39,7 +39,7 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
   of both, never below 8.3). Earlier
   versions of this file blamed the ARM7 (BlocksDS #401). That was wrong, and no
   toolchain change is needed.
-- **Startup hang on the console, open** (2026-12-25): 6be22bd stops after the "welcome" line,
+- **Startup hang on the console, fixed by 99f102c** (user's report, 2026-12-25; cause not proven): 6be22bd stops after the "welcome" line,
   before the splash screen, and writes nothing to online.txt. melonDS runs the same ROM with the
   files of the user's card. That spot is where the sound starts for the first time
   (`welcome()` makes the first `eSoundMixer::GetMixer()` call), then the first frame with
@@ -76,7 +76,7 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
     nds_net.cpp). If this helps, reading files later while Wi-Fi reconnects may still hang.
     The watchdog also prints "arm7 clock runs/STOPPED, sd answer THERE/missing": STOPPED means
     the whole ARM7 is stuck, "runs" and "missing" only its SD card code.
-- **Which ROM is where** (2026-12-25): 99f102c is built, but not on the card yet (it wasn't plugged in): the card has cd69383.
+- **Which ROM is where** (2026-12-25): 99f102c runs on the console and gets past startup.
 - So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
   code, the log between rounds, sound, player list, server browser, lid.
 
@@ -520,7 +520,7 @@ The user's list of 2026-12-25, one per turn, before the speed tasks below:
 - Closing the lid: done, not tested on the console yet. See section 8, "Lid".
 - That was the whole list. Next: the console test, then the speed tasks.
 
-0. **Console test** of 99f102c: first of all, does it start (section 1)? (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
+0. **Console test** of 99f102c: it starts (section 1); the rest is still open. (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
    keyboard, server browser (list, details, filter), player list open, a local round, 10 minutes or more online. Sound, never heard on the
    console: crackling, engines that go on between rounds, engines too loud next to the countdown.
    Lid: close it for a minute in a menu, a local game and online; no flashing, screens dark, and
