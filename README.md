@@ -20,7 +20,7 @@ The original README follows [below](#armagetron-advanced).
 Known limits:
 
 - **DSi mode only.** It needs the DSi's 16 MB of RAM, so it can't run on a DS or DS Lite.
-- **Speed:** mostly 45 to 55 fps on a real DSi, at times 60, with the FPS limit in the menu set to 60.
+- **Speed:** mostly 45 to 55 fps on a real DSi, at times 60.
 - No music, and simpler graphics than on the PC: no sky, no floor reflections, no texture filtering.
 
 ## Running it
