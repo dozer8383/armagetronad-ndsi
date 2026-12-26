@@ -1,5 +1,7 @@
 # Armagetron Advanced for the Nintendo DSi
 
+### Full disclosure, this is entirely vibecoded. If you don't like that, that's okay, I'm not sure I like it that much either
+
 This is an unofficial, work-in-progress port of [Armagetron Advanced](https://www.armagetronad.org/),
 the 3D light cycle game, to the Nintendo DSi. It is a fork of the
 [upstream repository](https://gitlab.com/armagetronad/armagetronad) and not made or supported by the
