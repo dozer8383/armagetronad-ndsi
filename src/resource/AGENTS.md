@@ -44,6 +44,11 @@ This directory contains resource management code and potentially embedded resour
 - **Localization**: Language and localization files
 - **Scripts**: Script files for game logic and automation
 
+## Nintendo DS
+
+- `tResourceManager::FetchURI` uses `nds_HttpGet` (`ds-port/src/nds_http.cpp`): http only, no https.
+- Images are not downloaded there; the DS needs them converted (`ds-port/tools/ntxconv.py`).
+
 ## Usage
 
 - **Central Resource Management**: Unified access to all game resources

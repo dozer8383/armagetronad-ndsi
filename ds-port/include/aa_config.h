@@ -248,6 +248,8 @@ extern "C"
 #endif
 const char * nds_UserDir( void ); /* sd:/data/armagetronad on the DSi, fat:/... on a DS */
 #define USER_DATA_DIR nds_UserDir()
+// downloaded maps: resource/automatic in there (the default is for desktop systems)
+#define AUTORESOURCE_DIR ""
 #define USER_CONFIG_DIR nds_UserDir()
 #define LEGACY_USER_DATA_DIR USER_DATA_DIR
 

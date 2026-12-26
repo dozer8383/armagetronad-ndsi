@@ -87,7 +87,7 @@ fi
 
 MELON_ROM=$ROM python3 "$TOOLS/melonrun.py" \
     --cfg "NDS_PROFILE_LOG 2;CUSTOM_SERVER_NAME 10.64.0.1;CLIENT_PORT $CONNECT;$CLIENT" \
-    boot setup nav-bookmarks key:x $STEPS ${KEYS:+sleep:15 $KEYS} sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
+    boot setup sleep:5 key:z sleep:1 key:z sleep:1 key:z sleep:1 nav-bookmarks key:x $STEPS ${KEYS:+sleep:15 $KEYS} sleep:25 shot:$NAME-a sleep:$((SECS - 25)) shot:$NAME-b
 mcopy -o -i "$SD" ::/data/armagetronad/profile.txt "$OUT/$NAME.txt"
 for s in a b; do mv "$ROOT/ds-port/game/$NAME-$s.png" "$OUT/"; done
 rm -f "$ROOT/ds-port/game/$NAME"-?-{top,bottom}.png

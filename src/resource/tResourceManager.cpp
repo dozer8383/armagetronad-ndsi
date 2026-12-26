@@ -43,6 +43,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tDirectories.h"
 #include "tResourceManager.h"
 #include "tString.h"
+#ifdef __NDS__
+#include "nds_http.h"
+#endif
 
 #ifdef LIBCURL_PROTOCOL_HTTP
 #include <curl/curl.h>
@@ -171,10 +174,18 @@ static tSettingItem<tString> conf_res_repo("RESOURCE_REPOSITORY_CLIENT", tResour
 tResourceManager::Result tResourceManager::FetchURI(const char* URI, std::ostream& o)
 {
 #ifdef __NDS__
-    // DS: no HTTP client yet (a dswifi one would go here); resources not
-    // shipped in the ROM can't be fetched
-    con << "Can't download " << URI << " on the DS yet.\n";
-    return Result::ERROR_Unknown;
+    std::string body, error;
+    int const status = nds_HttpGet( URI, body, error );
+    if ( status != RESULT_Ok )
+    {
+        con << "Download failed: " << error << "\n";
+        return status > 0 ? static_cast< Result >( status ) : Result::ERROR_Unknown;
+    }
+    if ( !o.write( body.data(), body.size() ).flush() )
+    {
+        con << "Can't write to the SD card.\n";
+        return Result::ERROR_FileAccess;
+    }
 #elif defined(LIBCURL_PROTOCOL_HTTP)
     {
         tCurlLocal handle;
@@ -400,6 +411,19 @@ tString tResourceManager::locateResource(const char *file, const char *uri, bool
 
         con << tOutput( "$resource_not_cached", file );
     }
+
+#ifdef __NDS__
+    // images only work converted by ntxconv.py: don't download them for nothing
+    {
+        char const * const dot = strrchr( file, '.' );
+        if ( dot && ( !strcasecmp( dot, ".png" ) || !strcasecmp( dot, ".jpg" ) || !strcasecmp( dot, ".jpeg" ) ||
+                      !strcasecmp( dot, ".bmp" ) || !strcasecmp( dot, ".gif" ) ) )
+        {
+            free( to_free );
+            return tString{};
+        }
+    }
+#endif
 
     // determine place to save the resource
     savepath = tDirectories::Resource().GetWritePath(file);
