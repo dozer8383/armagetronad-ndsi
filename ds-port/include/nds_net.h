@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-/* Starts DSWiFi (DSi mode when available) and connects in the background
+/* Starts DSWiFi a second later (DSi mode when available) and connects in the background
  * to the access points saved in the console's settings. Tries again after
  * failures and when the connection is lost. */
 void nds_NetInit( void );

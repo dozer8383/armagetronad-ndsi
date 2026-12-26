@@ -71,6 +71,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifdef __NDS__
 // startup and progress report on the bottom screen (ds-port/src/nds_main.c)
 #include "nds_port.h"
+#include "nds_net.h"
 #define NDS_CHECKPOINT( what ) nds_Checkpoint( what )
 #else
 #define NDS_CHECKPOINT( what )
@@ -1044,6 +1045,9 @@ int main(int argc,char **argv){
 #endif
 
                     NDS_CHECKPOINT( "main menu" );
+#ifdef __NDS__
+                    nds_NetInit();
+#endif
                     MainMenu();
 
                     // remove all players

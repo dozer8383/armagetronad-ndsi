@@ -10,6 +10,8 @@
 #include "nds_port.h"
 
 #include <nds.h>
+#include <nds/fifocommon.h>
+#include <time.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -103,6 +105,9 @@ int WatchdogThread( void * )
     while ( true )
     {
         cothread_yield_irq( IRQ_VBLANK );
+        static time_t before = 0;
+        if ( s_stillFrames == WATCHDOG_FRAMES - 180 )
+            before = time( 0 );
         if ( ++s_stillFrames != WATCHDOG_FRAMES )
             continue;
 
@@ -126,6 +131,10 @@ int WatchdogThread( void * )
         printf( "\n\x1b[31mno frame for 20 s\x1b[39m, 3D %s, waiting for irq %lx signal %lx, at:\n%s\n",
                 GFX_STATUS & ( 1 << 27 ) ? "busy" : "idle", (unsigned long)s_mainThread->wait_irq_mask,
                 (unsigned long)s_mainThread->wait_signal_id, text );
+        // the ARM7 counts the seconds in an interrupt; the SD card's
+        // answer is missing if the ARM7 got stuck while reading
+        printf( "arm7 clock %s, sd answer %s\n", time( 0 ) != before ? "runs" : "STOPPED",
+                fifoCheckValue32( FIFO_STORAGE ) ? "THERE" : "missing" );
         nds_NetNotesToFile( true ); // (startup hangs, too: normally on after the first second)
         nds_NetNote( "%s: no frame for 20 s: 3D %d irq %lx signal %lx: %s", nds_Build, int( ( GFX_STATUS >> 27 ) & 1 ),
                      (unsigned long)s_mainThread->wait_irq_mask, (unsigned long)s_mainThread->wait_signal_id, text );

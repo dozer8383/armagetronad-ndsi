@@ -48,6 +48,7 @@ enum State
 };
 
 State s_state = STATE_OFF;
+int s_startIn = 0; // frames until Wi-Fi starts, 0: not asked to or done
 int   s_lastStatus = -1;
 int   s_failures = 0;               // since the last connection
 unsigned long long s_until = 0;     // end of the pause, or of the time for this attempt
@@ -483,7 +484,18 @@ int nds_NetLookup( char const * host, addrinfo ** result )
     return ret ? getaddrinfo( IP( address ), NULL, &hints, result ) : EAI_FAIL;
 }
 
+extern bool nds_noWifi; // nds_main.cpp
+
+// Not at once, and not before the main menu: while Wi-Fi started, the console hung in
+// the middle of reading a file (cd69383). The ARM7 does both, and its Wi-Fi driver has
+// loops without a time limit. So first everything is loaded, then Wi-Fi starts.
 void nds_NetInit( void )
+{
+    if ( !nds_noWifi )
+        s_startIn = 60;
+}
+
+static void Start()
 {
     if ( !Wifi_InitDefault( INIT_ONLY | WIFI_ATTEMPT_DSI_MODE ) )
     {
@@ -500,6 +512,9 @@ void nds_NetInit( void )
 
 void nds_NetPoll( void )
 {
+    if ( s_startIn && !--s_startIn )
+        Start();
+
     // loading can stop the game for seconds: that doesn't count as waiting
     unsigned long long now = NDS_GetMicroseconds();
     if ( now - s_lastPoll > 500000 )

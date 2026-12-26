@@ -79,7 +79,7 @@ extern "C" char const nds_Build[] =
 #include "../gen/nds_build.inc"
     ;
 
-bool nds_noSound = false;
+bool nds_noSound = false, nds_noWifi = false;
 
 void nds_Startup( void )
 {
@@ -108,21 +108,17 @@ void nds_Startup( void )
         mkdir( nds_UserDir(), 0777 );
     }
 
-    // Wi-Fi connects in the background while the game starts up
     // To find out what a hang at startup has to do with (784768e on the console):
     printf( "\x1b[33mhold L now: no sound, R: no wifi\x1b[39m\n" );
-    bool noWifi = false;
     for ( int i = 0; i < 120; ++i )
     {
         swiWaitForVBlank();
         nds_noSound = nds_noSound || !( REG_KEYINPUT & KEY_L );
-        noWifi = noWifi || !( REG_KEYINPUT & KEY_R );
+        nds_noWifi = nds_noWifi || !( REG_KEYINPUT & KEY_R );
     }
     if ( nds_noSound )
         printf( "L: no sound\n" );
-    if ( !noWifi )
-        nds_NetInit();
-    else
+    if ( nds_noWifi )
         printf( "R: no wifi\n" );
     printf( "user dir %s\n", nds_UserDir() );
 
