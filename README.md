@@ -19,6 +19,8 @@ Known limits:
 - **DSi mode only.** It needs the DSi's 16 MB of RAM, so it can't run on a DS or DS Lite.
 - **Speed:** about 27 fps on average in the last online measurement on a real DSi, less when many
   cycles are close together.
+- **Servers with custom maps don't work yet:** the DSi version can't download maps, so joining one ends
+  with "Map load failure".
 - No music, and simpler graphics than on the PC: no sky, no floor reflections, no texture filtering.
 
 ## Running it
