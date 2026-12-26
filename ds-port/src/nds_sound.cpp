@@ -19,8 +19,6 @@
 #include <stdio.h>
 #include <string.h>
 
-extern bool nds_noSound; // nds_main.cpp
-
 namespace
 {
 
@@ -199,13 +197,7 @@ struct SoundHeader
 
 Mix_Chunk * Mix_LoadWAV( char const * file )
 {
-    // The console hung somewhere in here (784768e): one line per file and step, and
-    // L at startup leaves the sounds out.
-    if ( nds_noSound )
-    {
-        SDL_SetError( "no sound (L at startup)" );
-        return 0;
-    }
+    // (the console once hung in here: one line per file and step)
     char const * name = strrchr( file, '/' );
     nds_Checkpoint( name ? name + 1 : file );
     FILE * f = fopen( file, "rb" );

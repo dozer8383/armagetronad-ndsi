@@ -20,14 +20,13 @@ Known limits:
 - **Speed:** about 27 fps on average in the last online measurement on a real DSi, less when many
   cycles are close together.
 - No music, and simpler graphics than on the PC: no sky, no floor reflections, no texture filtering.
-- The newest features (touch keyboard, server browser, sound, closing the lid) have mostly been tested
-  in an emulator so far.
 
 ## Running it
 
-There is no ROM to download yet, so you have to build it. Copy `armagetronad-dsi.nds` to the SD card of
-a DSi that can run homebrew, and start it with a loader that runs it in DSi mode with access to the SD
-card. Settings are saved in `/data/armagetronad` on the card.
+Download `armagetronad-dsi.nds` from the
+[releases](https://github.com/dozer8383/armagetronad-ndsi/releases), or [build it](#building-it). Copy it
+to the SD card of a DSi that can run homebrew, and start it with a loader that runs it in DSi mode with
+access to the SD card. Settings are saved in `/data/armagetronad` on the card.
 
 For online play, set up your Wi-Fi in the DSi's system settings first. WPA2 networks have to be saved
 in one of the advanced connections (4 to 6).

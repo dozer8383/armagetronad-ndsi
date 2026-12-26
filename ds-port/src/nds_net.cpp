@@ -484,15 +484,12 @@ int nds_NetLookup( char const * host, addrinfo ** result )
     return ret ? getaddrinfo( IP( address ), NULL, &hints, result ) : EAI_FAIL;
 }
 
-extern bool nds_noWifi; // nds_main.cpp
-
 // Not at once, and not before the main menu: while Wi-Fi started, the console hung in
 // the middle of reading a file (cd69383). The ARM7 does both, and its Wi-Fi driver has
 // loops without a time limit. So first everything is loaded, then Wi-Fi starts.
 void nds_NetInit( void )
 {
-    if ( !nds_noWifi )
-        s_startIn = 60;
+    s_startIn = 60;
 }
 
 static void Start()
