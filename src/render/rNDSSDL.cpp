@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nds_port.h"
 #include "nds_bottom.h"
 #include "nds_hud.h"
+#include "nds_details.h"
 #include "nds_keyboard.h"
 #include "nds_net.h"
 #include "rNDSProfile.h"
@@ -836,6 +837,7 @@ void SDL_GL_SwapWindow( SDL_Window * )
     {
         NDS_POLYS( NDS_POLY_BOTTOM );
         nds_HudEndFrame();
+        nds_DetailsEndFrame();
         nds_KeyboardEndFrame();
         nds_BottomFrame();
     }

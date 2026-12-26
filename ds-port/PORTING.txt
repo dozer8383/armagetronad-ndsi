@@ -55,6 +55,7 @@ Input (rNDSSDL.cpp, verified in melonDS)
   TODO: DS default bindings (config loads sdl2/default.cfg; add DS_* binds, e.g.
   L/R turn, Start = INGAME_MENU, Select = SCORE).
   Text entry: touch keyboard, ds-port/src/nds_keyboard.cpp.
+  Server browser: details of the selected server on the bottom screen, ds-port/src/nds_details.cpp.
 
 Video (rNDSSDL.cpp, verified with the test ROM)
   One window = the top screen, 256x192, always fullscreen and shown; one display mode.

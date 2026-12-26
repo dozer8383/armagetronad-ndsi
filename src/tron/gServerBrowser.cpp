@@ -51,6 +51,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifdef __NDS__
 #include "nds_net.h"
+#include "nds_details.h"
+#include "nds_keyboard.h"
+#include "eNDSScoreTable.h"
 
 bool sg_NDSWaitForWifi()
 {
@@ -173,6 +176,21 @@ public:
                 const tString &users     , const tString &ping);
     
     void Render(REAL x, REAL y, tString &c, int center, int cursor, int cursorPos);
+
+#ifdef __NDS__
+    // The list is laid out in pixels: rows of 11, always whole ones. The menu code goes
+    // on scrolling smoothly in its own coordinates, where a row is .11 high.
+    enum { ROWS = 15, HEADER_Y = 18, FIRST_ROW_Y = 30, ROW_H = 11 };
+    enum { NAME_X = 4, PING_X = 175, USERS_X = 205, SCORE_X = 235 }; // left edge of the name, right ones of the others
+
+    // screen y of a pixel row
+    static REAL ScreenY( int py ) { return 1 - py * 2.f / sr_screenHeight; }
+
+    // the row an item is in, or -1 if it isn't visible
+    int Row( uMenuItem * item );
+
+    void RenderHeader();
+#endif
 };
 
 class gBrowserMenuItem: public uMenuItem
@@ -211,6 +229,13 @@ public:
     
     virtual void Render(REAL x,REAL y,REAL alpha=1, bool selected=0);
     virtual bool Event( SDL_Event& event );
+#ifdef __NDS__
+    void RenderBackground() override
+    {
+        uMenuItemString::RenderBackground();
+        static_cast<gServerMenu*>(menu)->RenderHeader();
+    }
+#endif
 };
 
 class gServerMenuItem: public gBrowserMenuItem
@@ -478,6 +503,9 @@ void gServerMenu::HandleEvent( SDL_Event event )
 void gServerMenu::OnRender()
 {
     uMenu::OnRender();
+#ifdef __NDS__
+    eNDSTableRow::NewFrame();
+#endif
 
     // next time the server list is to be resorted
     static double sg_serverMenuRefreshTimeout=-1E+32f;
@@ -629,6 +657,11 @@ void gServerMenu::Update()
 gServerMenu::gServerMenu(const char *title)
         : uMenu(title, false)
 {
+#ifdef __NDS__
+    SetTop( .8 );                          // title at the upper edge
+    SetBot( menuTop - .2 - ( ROWS - 1 ) * .11 ); // room for ROWS rows
+#endif
+
     nServerInfo *run = nServerInfo::GetFirstServer();
     
     while (run)
@@ -667,6 +700,14 @@ void gServerMenu::Render(REAL y,
 {
     if (sr_glOut)
     {
+#ifdef __NDS__
+        REAL const h = se_ndsTableText();
+        DisplayText(se_ndsTableX( NAME_X ), y, h, servername.c_str(), sr_fontServerBrowser, -1);
+        DisplayText(se_ndsTableX( PING_X ), y, h, ping.c_str(), sr_fontServerBrowser, 1);
+        DisplayText(se_ndsTableX( USERS_X ), y, h, users.c_str(), sr_fontServerBrowser, 1);
+        DisplayText(se_ndsTableX( SCORE_X ), y, h, score.c_str(), sr_fontServerBrowser, 1);
+        return;
+#endif
         DisplayText(-.9f, y, text_height, servername.c_str(), sr_fontServerBrowser, -1);
         DisplayText(.6f, y, text_height, ping.c_str(), sr_fontServerBrowser, 1);
         DisplayText(.75f, y, text_height, users.c_str(), sr_fontServerBrowser, 1);
@@ -723,6 +764,43 @@ void gServerMenu::Render(REAL y,
     Render(y, sn, s, u, p);
 }
 
+#ifdef __NDS__
+int gServerMenu::Row( uMenuItem * item )
+{
+    int const top = items.Len() - 1;
+    int const scrolled = int( floorf( ( YPos( top ) - ( menuTop - .1f ) ) / .11f + .5f ) );
+    int const row = top - item->GetID() - scrolled;
+    return row >= 0 && row < ROWS ? row : -1;
+}
+
+void gServerMenu::RenderHeader()
+{
+    sr_ResetRenderState( true );
+    rTextField::SetDefaultColor( tColor( .8, .3, .3, 1 ) );
+    tString name = tString( tOutput( "$network_master_servername" ) );
+    if ( getFriendsEnabled() )
+        name << " - " << tOutput( "$friends_enable" );
+    Render( ScreenY( HEADER_Y ), name, tOutput( "$network_master_score" ),
+            tOutput( "$network_master_users" ), tOutput( "$network_master_ping" ) );
+}
+
+// bar behind the selected row; the names have colors of their own
+static void sg_NDSRenderCursor( int row )
+{
+    REAL const top = gServerMenu::ScreenY( gServerMenu::FIRST_ROW_Y + row * gServerMenu::ROW_H - 6 );
+    REAL const bottom = top - se_ndsTableRow();
+    glDisable( GL_TEXTURE_2D );
+    Color( .8, .2, .2, .55 + .15 * sinf( tSysTimeFloat() * 5 ) );
+    BeginQuads();
+    Vertex( -1, bottom );
+    Vertex( se_ndsTableX( gServerMenu::SCORE_X + 2 ), bottom );
+    Vertex( se_ndsTableX( gServerMenu::SCORE_X + 2 ), top );
+    Vertex( -1, top );
+    RenderEnd();
+    glEnable( GL_TEXTURE_2D );
+}
+#endif
+
 #endif /* DEDICATED */
 static bool sg_filterServernameColorStrings = true;
 static tSettingItem< bool > removeServerNameColors("FILTER_COLOR_SERVER_NAMES", sg_filterServernameColorStrings);
@@ -737,6 +815,34 @@ void gServerMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
     SetColor( selected, alpha );
 
     gServerMenu *serverMenu = static_cast<gServerMenu*>(menu);
+
+#ifdef __NDS__
+    int const row = serverMenu->Row( this );
+    if ( row < 0 )
+        return;
+    SetColor( false, 1 );
+    if ( selected )
+        sg_NDSRenderCursor( row );
+
+    // Each row is a display list, moved to its place: scrolling only draws the new ones.
+    glPushMatrix();
+    struct Pop { ~Pop() { glPopMatrix(); } } pop;
+    glTranslatef( 0, gServerMenu::ScreenY( gServerMenu::FIRST_ROW_Y + row * gServerMenu::ROW_H ), 0 );
+    y = 0;
+
+    unsigned int key = eNDSTableRow::Hash( 2166136261u, server );
+    if ( server )
+    {
+        key = eNDSTableRow::Hash( key, (unsigned int)int( server->Ping() * 1000 ) );
+        key = eNDSTableRow::Hash( key, (unsigned int)int( server->Score() ) );
+        key = eNDSTableRow::Hash( key, (unsigned int)( server->Users() | server->MaxUsers() << 16 ) );
+        key = eNDSTableRow::Hash( key, ( server->Polling() ? 1u : 0u ) | ( server->Reachable() ? 2u : 0u ) |
+                                       ( favorite_ ? 4u : 0u ) | (unsigned int)server->Compatibility() << 3 );
+    }
+    eNDSTableRow list( GetID() % eNDSTableRow::SLOTS, 0, key );
+    if ( list.Drawn() )
+        return;
+#endif
 
     if (server)
     {
@@ -757,10 +863,12 @@ void gServerMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
         if (server->Score() < -10000)
             s = -10000;
 
+#ifndef __NDS__ // (in front of the name, see below)
         if ( favorite_ )
         {
             score << "B ";
         }
+#endif
         if (server->Polling())
         {
             score << tOutput("$network_master_polling");
@@ -809,6 +917,19 @@ void gServerMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
             name << server->GetName();
         }
 
+#ifdef __NDS__
+        {
+            // up to the ping, or to the reason why there is none
+            int const right = ping.Len() > 1 ? gServerMenu::PING_X - 4 * 5 : gServerMenu::SCORE_X - 5 * ( score.LenUtf8() );
+            tColoredString full;
+            if ( favorite_ )
+                full << "B ";
+            full << name;
+            name = se_ndsClip( full, ( right - gServerMenu::NAME_X ) / 5 - 1 );
+        }
+        serverMenu->Render(0, name, score, users, ping);
+        return;
+#endif
         serverMenu->Render(y*shrink + displace,
                            name,
                            score, users, ping);
@@ -818,6 +939,10 @@ void gServerMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
         tOutput o("$network_master_noserver");
         tString s;
         s << o;
+#ifdef __NDS__
+        serverMenu->Render(0, s, tString(""), tString(""), tString(""));
+        return;
+#endif
         serverMenu->Render(y*shrink + displace,
                            s,
                            tString(""), tString(""), tString(""));
@@ -829,8 +954,68 @@ void gServerMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
 static REAL sg_menuBottom    = -.9;
 static REAL sg_requestBottom = -.9;
 
+#ifdef __NDS__
+static char const * const sg_NDSBrowserHint = "A: join   B: back   Left/Right: sort";
+
+// the server's details, on the bottom screen
+static void sg_NDSDetails( gServerInfo * server )
+{
+    // (putting the texts together takes a while)
+    static gServerInfo * last = NULL;
+    static double next = 0;
+    double const now = tSysTimeFloat();
+    if ( server == last && now < next )
+    {
+        nds_DetailsKeep();
+        return;
+    }
+    last = server;
+    next = now + .5;
+
+    if ( !server )
+    {
+        nds_Details( NULL, 0, "B: back" );
+        return;
+    }
+
+    tString players;
+    players << tOutput( "$network_master_players" );
+    if ( server->UserNamesOneLine().Len() > 2 )
+        players << server->UserNamesOneLine();
+    else
+        players << tOutput( "$network_master_players_empty" );
+
+    // "Version: ...\nURI: ...\nOptions: ": one line each, only the options may have more
+    tString info;
+    info << tOutput( "$network_master_serverinfo", server->Release(), server->Url(), "" );
+    std::string lines[3];
+    int line = 0;
+    for ( char const * c = info.c_str(); *c; ++c )
+    {
+        if ( *c != '\n' )
+            lines[line] += *c;
+        else if ( line < 2 )
+            ++line;
+    }
+    lines[2] += server->GetClassification().description_;
+    lines[2] += server->Options();
+    while ( !lines[2].empty() && isspace( (unsigned char)lines[2].back() ) )
+        lines[2].pop_back();
+
+    tString const name = server->GetName(); // (a copy)
+    nds_DetailsPart const parts[] = { { name.c_str(), 1 }, { players.c_str(), 3 },
+                                      { lines[0].c_str(), 1 }, { lines[1].c_str(), 1 }, { lines[2].c_str(), 9 } };
+    nds_Details( parts, 5, sg_NDSBrowserHint );
+}
+#endif
+
 void gServerMenuItem::RenderBackground()
 {
+#ifdef __NDS__
+    gBrowserMenuItem::RenderBackground();
+    sg_NDSDetails( server );
+    return;
+#endif
 #ifndef DEDICATED
     REAL helpTopReal = sg_requestBottom*shrink + displace - .05;;
 
@@ -988,6 +1173,7 @@ bool gServerMenuItem::Event( SDL_Event& event )
 
 void gBrowserMenuItem::RenderBackground()
 {
+#ifndef __NDS__ // (the details are on the bottom screen, the list keeps its size)
     if( menu )
     {
         double now = tSysTimeFloat();
@@ -1005,6 +1191,7 @@ void gBrowserMenuItem::RenderBackground()
         menu->SetBot( sg_menuBottom );
         sg_requestBottom = -.9;
     }
+#endif
 
     sn_Receive();
     sn_SendPlanned();
@@ -1017,6 +1204,10 @@ void gBrowserMenuItem::RenderBackground()
         sn_SendPlanned();
     }
 
+#ifdef __NDS__
+    static_cast<gServerMenu*>(menu)->RenderHeader();
+    return;
+#endif
 #ifndef DEDICATED
     rTextField::SetDefaultColor( tColor(.8,.3,.3,1) );
 
@@ -1114,6 +1305,17 @@ void gServerStartMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
 
     tString s;
     s << tOutput("$network_master_start");
+#ifdef __NDS__
+    int const row = static_cast<gServerMenu*>(menu)->Row( this );
+    if ( row < 0 )
+        return;
+    SetColor( false, 1 );
+    if ( selected )
+        sg_NDSRenderCursor( row );
+    static_cast<gServerMenu*>(menu)->Render( gServerMenu::ScreenY( gServerMenu::FIRST_ROW_Y + row * gServerMenu::ROW_H ),
+                                             s, tString(), tString(), tString() );
+    return;
+#endif
     static_cast<gServerMenu*>(menu)->Render(y*shrink + displace,
                                             s,
                                             tString(), tString(), tString());
@@ -1143,7 +1345,23 @@ void gServerFilterMenuItem::Render(REAL x,REAL y,REAL alpha, bool selected)
     
     tString s;
     s << description;
-    
+
+#ifdef __NDS__
+    int const row = static_cast<gServerMenu*>(menu)->Row( this );
+    if ( row < 0 )
+        return;
+    SetColor( false, 1 );
+    if ( selected )
+        sg_NDSRenderCursor( row );
+    REAL const screenY = gServerMenu::ScreenY( gServerMenu::FIRST_ROW_Y + row * gServerMenu::ROW_H );
+    ::DisplayText( se_ndsTableX( gServerMenu::NAME_X ), screenY, se_ndsTableText(), s.c_str(), sr_fontServerBrowser, -1 );
+    ::DisplayText( se_ndsTableX( gServerMenu::NAME_X + 5 * ( s.LenUtf8() + 1 ) ), screenY, se_ndsTableText(),
+                 content->c_str(), sr_fontServerBrowser, -1, selected ? 1 : 0, realCursorPos );
+    if ( selected )
+        nds_KeyboardText( content->c_str(), realCursorPos );
+    return;
+#endif
+
     x = -.9f;
     REAL x2 = s.Len() * 0.018 + x;
     
