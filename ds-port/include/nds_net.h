@@ -22,6 +22,9 @@ bool nds_NetConnected( void );
 /* Somebody is waiting for the connection: ends a long pause between attempts. */
 void nds_NetHurry( void );
 
+/* Disconnects; nds_NetPoll connects again after a second. */
+void nds_NetDisconnect( void );
+
 /* getaddrinfo() for IPv4 with a time limit (6 s) that ends early when the connection is
  * lost. Asks the router's DNS server, after a second also public ones; the master servers
  * have a last known address for when nobody answers. If nothing at all arrives, the

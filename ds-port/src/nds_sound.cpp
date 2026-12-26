@@ -337,6 +337,11 @@ void nds_SoundMute( bool mute )
     s_mute = mute;
 }
 
+void nds_SoundStop()
+{
+    StopAll();
+}
+
 void nds_SoundUpdate()
 {
     if ( !s_open )

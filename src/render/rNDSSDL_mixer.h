@@ -82,6 +82,7 @@ void Mix_SetPostMix( void ( *callback )( void *, Uint8 *, int ), void * userdata
 void nds_SoundLoop( void const * owner, Mix_Chunk const * chunk, float left, float right, float speed );
 void nds_SoundLoopEnd( void const * owner ); // at once
 void nds_SoundMute( bool mute );
+void nds_SoundStop(); // everything, until the next nds_SoundUpdate
 void nds_SoundUpdate(); // each frame
 
 Mix_Music * Mix_LoadMUS( char const * file );

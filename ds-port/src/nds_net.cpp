@@ -538,6 +538,14 @@ void nds_NetHurry( void )
         s_until = In( 1 );
 }
 
+void nds_NetDisconnect( void )
+{
+    if ( s_state == STATE_OFF )
+        return;
+    s_failures = 0;
+    Pause( "wifi off" );
+}
+
 char const * nds_NetTag( void )
 {
     return s_tag;

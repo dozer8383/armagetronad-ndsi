@@ -39,6 +39,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rNDSProfile.h"
 #include "rNDSSDL_mixer.h"
 #include "tConfiguration.h"
+#include "tToDo.h"
 
 ndsProfState nds_prof;
 ndsPolyState nds_polys;
@@ -143,14 +144,17 @@ Uint64 NDS_GetTimerTicks( void )
 static const Uint64 sr_usPerTick20 = ( Uint64( 1024 * 1000000ULL ) << 20 ) / BUS_CLOCK;
 static const Uint64 sr_msPerTick32 = ( Uint64( 1024 * 1000ULL ) << 32 ) / BUS_CLOCK;
 
+// The clock stands still while the lid is closed, so for the game no time passes.
+static Uint64 sr_lidTicks = 0;
+
 Uint64 NDS_GetMicroseconds( void )
 {
-    return ( NDS_GetTimerTicks() * sr_usPerTick20 ) >> 20;
+    return ( ( NDS_GetTimerTicks() - sr_lidTicks ) * sr_usPerTick20 ) >> 20;
 }
 
 Uint32 SDL_GetTicks( void )
 {
-    return Uint32( ( NDS_GetTimerTicks() * sr_msPerTick32 ) >> 32 );
+    return Uint32( ( ( NDS_GetTimerTicks() - sr_lidTicks ) * sr_msPerTick32 ) >> 32 );
 }
 
 void SDL_Delay( Uint32 ms )
@@ -818,8 +822,93 @@ static void sr_ndsLogProfile( int frames, unsigned period, unsigned worstFrame, 
     }
 }
 
+// ---------------------------------------------------------------- lid
+//
+// libnds' own sleep is switched off (nds_main.cpp): the console flashed between sleep
+// and wake until it crashed. Instead: screens and sound off, Wi-Fi disconnected, and
+// the main thread waits.
+
+void ( *nds_lidClosed )( void ) = 0;
+
+static void sr_LidScreens( bool on )
+{
+    if ( on )
+        powerOn( PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM );
+    else
+        powerOff( PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM );
+}
+
+static bool sr_lidDark = false;
+
+void nds_LidWait( void )
+{
+    if ( !sr_lidDark )
+        return; // open again already
+
+    Uint32 const held = keysHeld();
+    nds_NetNote( "lid closed" );
+    sr_ndsFlushProfileLog();
+    nds_SoundStop();
+    for ( int i = 0; i < 15; ++i ) // the logout still has to be sent
+        swiWaitForVBlank();
+    nds_NetDisconnect();
+    ledBlink( PM_LedStates( PM_LED_SLEEP ) );
+
+    Uint64 const start = NDS_GetTimerTicks();
+    for ( int open = 0; open < 5; )
+    {
+        swiWaitForVBlank();
+        nds_Alive();
+        scanKeys();
+        open = keysHeld() & KEY_LID ? 0 : open + 1;
+    }
+    Uint64 const ticks = NDS_GetTimerTicks() - start;
+    sr_lidTicks += ticks;
+
+    ledBlink( PM_LedStates( PM_LED_ON ) );
+    sr_LidScreens( true );
+    sr_lidDark = false;
+    // buttons released in the meantime
+    for ( ButtonMap const & map : buttonMap )
+        if ( held & ~keysHeld() & map.button )
+            QueueKey( map, false );
+    nds_NetNote( "lid opened after %u s", unsigned( ticks / ( BUS_CLOCK / 1024 ) ) );
+}
+
+void nds_LidPoll( void )
+{
+    static bool closed = false;
+    static Uint32 since = 0;
+
+    SDL_PumpEvents(); // (reads the lid, too)
+    Uint32 const now = SDL_GetTicks();
+    if ( !( keysHeld() & KEY_LID ) )
+    {
+        if ( sr_lidDark )
+            sr_LidScreens( true );
+        closed = sr_lidDark = false;
+        return;
+    }
+    if ( !closed )
+    {
+        closed = true;
+        since = now;
+    }
+    if ( !sr_lidDark && now - since >= 300 )
+    {
+        sr_lidDark = true;
+        sr_LidScreens( false );
+        if ( nds_lidClosed )
+            st_ToDoOnce( nds_lidClosed ); // leaves an online game, then calls nds_LidWait
+    }
+    else if ( sr_lidDark && now - since >= 1500 )
+        nds_LidWait(); // in a loop that doesn't get to it (connecting, messages)
+}
+
 void SDL_GL_SwapWindow( SDL_Window * )
 {
+    nds_LidPoll();
+
     // polygons/vertices of the frame just submitted (counted before the swap)
     // submitted by the renderer vs kept by the hardware (after clipping)
     int sent = sr_ndsPolygonCount();

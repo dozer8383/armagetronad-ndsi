@@ -30,6 +30,13 @@ extern char const nds_Build[];
 void nds_StartWatchdog( void );
 void nds_Alive( void ); /* a frame has been drawn */
 
+/* The lid was closed: called from st_DoToDo. Has to call nds_LidWait. */
+extern void ( *nds_lidClosed )( void );
+/* Looks at the lid. The swap calls it; loops without frames have to. */
+void nds_LidPoll( void );
+/* Waits until the lid is open again, with everything off and the clock standing still. */
+void nds_LidWait( void );
+
 /* Selects the log console (used by the crash report). */
 void nds_ShowLog( void );
 

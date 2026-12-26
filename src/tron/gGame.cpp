@@ -2745,6 +2745,22 @@ static void ingame_menu()
     ingame_menu_cleanup();
 }
 
+#ifdef __NDS__
+static void sg_NDSLidClosed()
+{
+    // the server wouldn't wait: leave
+    if ( bool( sg_currentGame ) && sn_GetNetState() != nSTANDALONE )
+        ret_to_MainMenu();
+
+    nds_LidWait();
+
+    // a local game goes on when the player is ready
+    if ( bool( sg_currentGame ) && sn_GetNetState() == nSTANDALONE && !sg_RequestedDisconnection && !uMenu::MenuActive() )
+        ingame_menu();
+}
+static bool sg_NDSLid = ( nds_lidClosed = &sg_NDSLidClosed, true );
+#endif
+
 static void ingame_menu_cleanup()
 {
     if (sn_GetNetState()==nSTANDALONE)

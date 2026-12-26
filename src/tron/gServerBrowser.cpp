@@ -460,6 +460,16 @@ void gServerMenu::HandleEvent( SDL_Event event )
     {
         return uMenu::HandleEvent( event );
     }
+
+#ifdef __NDS__
+    if ( event.type == SDL_KEYDOWN || event.type == SDL_KEYUP )
+    {
+        if ( event.key.keysym.scancode == SDL_SCANCODE_DS_X )
+            event.key.keysym.sym = SDLK_b; // bookmark
+        else if ( event.key.keysym.scancode == SDL_SCANCODE_DS_Y )
+            event.key.keysym.sym = SDLK_r; // refresh the list
+    }
+#endif
     
     switch (event.type)
     {
@@ -955,7 +965,7 @@ static REAL sg_menuBottom    = -.9;
 static REAL sg_requestBottom = -.9;
 
 #ifdef __NDS__
-static char const * const sg_NDSBrowserHint = "A: join   B: back   Left/Right: sort";
+static char const * const sg_NDSBrowserHint = "A:join B:back X:bookmark Y:refresh Left/Right:sort";
 
 // the server's details, on the bottom screen
 static void sg_NDSDetails( gServerInfo * server )

@@ -40,6 +40,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifdef __NDS__
 #include "nds_net.h"
+#include "nds_port.h"
 #endif
 #include "nServerInfo.h"
 #include "nNetObject.h"
@@ -1740,6 +1741,18 @@ nServerInfoBase *nServerInfo::GetFromMaster(nServerInfoBase *masterInfo, char co
         sn_SendPlanned();
         tAdvanceFrame(100000);
         st_DoToDo();
+#ifdef __NDS__
+        // (no frames are drawn here)
+        nds_LidPoll();
+        nds_NetPoll();
+        if ( !nds_NetConnected() )
+        {
+            // the list isn't complete: don't delete servers for not being in it.
+            // The caller connects and tries again.
+            sn_SetNetState( nSTANDALONE );
+            return NULL;
+        }
+#endif
         if (sn_ServerCount > lastReported + 9)
         {
             tOutput o;

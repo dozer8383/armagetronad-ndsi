@@ -38,6 +38,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nKrawall.h"
 #ifdef __NDS__
 #include "nds_net.h"
+#include "nds_port.h"
 #endif
 #include "tSysTime.h"
 #include "tRecorder.h"
@@ -3228,6 +3229,7 @@ nConnectError sn_Connect( nAddress const & server, nLoginType loginType, nSocket
 
 #ifdef __NDS__
         // no frames are drawn here, so nobody else notices a lost connection
+        nds_LidPoll();
         nds_NetPoll();
         if ( !nds_NetConnected() )
             break;

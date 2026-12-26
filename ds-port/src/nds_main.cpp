@@ -90,6 +90,7 @@ void nds_Startup( void )
 
     nds_InstallCrashHandler(); // libnds' handler can't run in DSi mode
     nds_StartWatchdog();
+    disableSleep(); // closing the lid is handled in rNDSSDL.cpp
     NDS_GetMicroseconds(); // starts the clock
     std::set_terminate( Terminate );
 
