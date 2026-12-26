@@ -83,7 +83,8 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
   only "Exit Game" leaves, through `nds_Exit` (saves, then `_exit`).
   In melonDS the reset itself freezes, also for a ROM that calls `_exit` right after startup, so
   test "Exit Game" on the console only. The user reported no problem with it there.
-- **Which ROM is where** (2026-12-26): 2d04756; see the report of `tocard.sh` for the card.
+- **Which ROM is where** (2026-12-26): GitHub has dsi-v1.0 (f163446). a93c50f has the map download; not
+  pushed or released, and not tried on the console yet.
 - The user has tested everything on the console with 2d04756 ("I've tested everything", 2026-12-26);
   no details or new speed measurement were given.
 - **Release dsi-v1.0** (2026-12-26): tag `dsi-v1.0`, ROM and third-party licences attached. The only
@@ -312,8 +313,8 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   simulation: (cycles + sensor + move + findface + passedge) / calls of cycles.
   Time per Move call misleads when cheap moves are removed.
 - In the online server browser entries reorder as pings arrive, so a fixed number of
-  Down presses lands on random servers. Sumobar needs a map download, which
-  fails (section 8).
+  Down presses lands on random servers. (Sumobar works since maps can be
+  downloaded, section 8.)
 
 ## 5. Status row and profiler (bottom screen, above the log)
 
@@ -941,10 +942,15 @@ values):
 - A short press during the loading freeze between rounds can get lost (seen
   once online with Start; cause not checked, buttons are only read when the
   game polls events).
-- Map download fails on the DS. Servers with custom maps (Sumobar) need
-  resource.armagetronad.net (HTTP); the log shows "Can't download". The
-  game's downloader has no DS path. `tResourceManager` (used from
-  `src/tron/gParser.cpp` / `gStuff.cpp`) is where to start.
+- **Map download** (2026-12-26, after dsi-v1.0): `ds-port/src/nds_http.cpp`, called by
+  `tResourceManager::FetchURI`. HTTP/1.0 without https, 20 s and 512 KB at most, in memory first, then
+  to `resource/automatic` in the user directory. Images (.png, ...) are never downloaded: the DS only
+  reads .ntx. The repository redirects from missing files to a 404.html that answers 200;
+  the client calls that "not found" (the PC version saves the page as the map).
+  Tested in melonDS: maps from the repository, Chicago Sumobar and another internet server, a slow
+  answer behind a redirect, and as failures a cut-off, a hanging, an endless answer and https.
+  Not on the console yet. The game stands still while downloading (0.2-0.7 s in melonDS).
+  Risk: it writes to the SD card while Wi-Fi is on (section 1, startup hang).
 - **Server browser** (2026-12-25, `gServerBrowser.cpp`, DS parts): 15 rows of 11 px on the top screen
   (before, rows were 6 px apart for a 9 px font), pixel columns, a bar behind the selected row.
   Bookmarked servers have a "B" in front of the name.
