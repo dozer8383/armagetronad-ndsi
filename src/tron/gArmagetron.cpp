@@ -372,8 +372,10 @@ static void welcome(){
 
         // Start the music up
         auto& mixer = eSoundMixer::GetMixer();
+        NDS_CHECKPOINT( "sound: loaded" );
         mixer.SetMode(TITLE_TRACK);
         mixer.Update();
+        NDS_CHECKPOINT( "splash" );
 
         // disable splash screen when recording (it's annoying)
         static const char * splashSection = "SPLASH";
@@ -417,7 +419,17 @@ static void welcome(){
 
                     uMenu::GenericBackground();
 
+#ifdef __NDS__
+                    static bool first = true;
+                    if ( first )
+                        nds_Checkpoint( "splash: drawn" );
+#endif
                     rSysDep::SwapGL();
+#ifdef __NDS__
+                    if ( first )
+                        nds_Checkpoint( "splash: shown" );
+                    first = false;
+#endif
                 }
 
                 tAdvanceFrame();

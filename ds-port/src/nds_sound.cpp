@@ -10,6 +10,7 @@
  * thrown away. The rest of libnds' sound functions don't wait.
  */
 #include "rNDSSDL_mixer.h"
+#include "nds_port.h"
 
 #include <nds.h>
 #include <nds/fifocommon.h>
@@ -151,7 +152,9 @@ int Mix_OpenAudio( int, Uint16, int, int )
     if ( !s_open )
     {
         fifoSetValue32Handler( FIFO_SOUND, Discard, 0 );
-        soundEnable();
+        // No soundEnable(): the ARM7 program has done that before anything else. Again, while
+        // it is running, it would only stop all channels and write a zero to 0x027ffe04,
+        // which is part of the heap in DSi mode. The console hung around here (6be22bd).
         for ( int i = 0; i < EFFECTS; ++i )
         {
             s_effects[i].playing = false;
@@ -160,6 +163,7 @@ int Mix_OpenAudio( int, Uint16, int, int )
         }
     }
     s_open = true;
+    nds_Checkpoint( "sound: open" );
     return 0;
 }
 
