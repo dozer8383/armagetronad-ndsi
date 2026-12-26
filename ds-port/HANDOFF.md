@@ -2,8 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of 7da2bcd (2026-12-25): touch keyboard, far cycles
-every second frame, code in NWRAM, sound effects, transparent player list, server browser.
+are out of date; this file is current as of 6be22bd (2026-12-25): touch keyboard, far cycles
+every second frame, code in NWRAM, sound effects, transparent player list, server browser, lid.
 
 ## 1. The project
 
@@ -40,11 +40,11 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
   versions of this file blamed the ARM7 (BlocksDS #401). That was wrong, and no
   toolchain change is needed.
 - **Which ROM is where** (2026-12-25): the card got 9c042e4 (far cycles, NWRAM code, log
-  between rounds); no report from the console yet. 7da2bcd (sound, player list, server browser) is built,
+  between rounds); no report from the console yet. 6be22bd (sound, player list, server browser, lid) is built,
   `ds-port/game/armagetronad-dsi.nds`, but **not on the card**: it wasn't plugged in. Run
   `tocard.sh` as soon as it is; that also fetches the log of 9c042e4.
 - So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
-  code, the log between rounds, sound, player list, server browser.
+  code, the log between rounds, sound, player list, server browser, lid.
 
 ## 2. Working with this user (standing preferences)
 
@@ -150,6 +150,7 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
     | Up | 16777235 | arrow |
     | Right | 16777236 | arrow |
     | Down | 16777237 | arrow |
+    | HK_Lid | 16777275 | F12 (closes and opens the lid) |
 
   - melonDS sometimes rewrites the toml with defaults after a crash; the tell
     is the melonDS splash instead of the game. (The "MAC: 00:09:BF:11:22:33"
@@ -482,22 +483,14 @@ into the grid 4.1, PassEdge 2.2.
 The user's list of 2026-12-25, one per turn, before the speed tasks below:
 - Player list with a transparent background: done, see section 8.
 - Server browser: done, see section 8.
-- **Next: closing the lid.** The console flashes between sleep and wake until it crashes (user's
-  report). Only the libnds source was read so far (master, not 2.0.2), nothing tried:
-  - The port has no code for the lid. libnds does it: its ARM7 program (`source/arm7/input.c`)
-    counts frames with the lid closed, asks the ARM9 for sleep after 20 of them, and starts
-    counting again; the ARM9's `systemSleep` sends the ARM7 to sleep, waiting for the lid interrupt only.
-  - That would give the flashing if the sleep ends at once while the lid is still closed: 20 frames
-    later it sleeps again. Why it would end at once, and what crashes, isn't known. Wi-Fi and
-    the SD card aren't told about it; both are candidates.
-  - Way in: `disableSleep()` on the ARM9 at startup should stop the loop. Then handle `KEY_LID`
-    ourselves: screens off, sound muted, and back when it opens. Whether to stay connected
-    online with the lid closed is a question for the user.
-  - Find out first whether melonDS can close the lid in a script.
+- Closing the lid: done, not tested on the console yet. See section 8, "Lid".
+- That was the whole list. Next: the console test, then the speed tasks.
 
-0. **Console test** of 7da2bcd (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
+0. **Console test** of 6be22bd (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
    keyboard, server browser (list, details, filter), player list open, a local round, 10 minutes or more online. Sound, never heard on the
    console: crackling, engines that go on between rounds, engines too loud next to the countdown.
+   Lid: close it for a minute in a menu, a local game and online; no flashing, screens dark, and
+   it goes on afterwards. online.txt has "lid closed" and "lid opened after N s".
    Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
    for text glitches (see "Speed work of 2026-12-24"). The log's "names" time is wrong in some
    seconds (a counter goes below zero): ignore it, or fix it in rNDSProfile.h.
@@ -919,41 +912,28 @@ values):
   - Speed in the cache simulation, one run each: 30 fps before, 51 to 58 now, 60 while scrolling.
   - Tested in melonDS with the real list: scrolling, sorting, filter, bookmarks, joining a server.
     Not tested: the LAN browser (same code), the friends filter.
-  - Without a button on the DS: refresh the list (r) or one server (p), bookmark (b), score bias (+/-),
-    friends filter (m). The hint line on the bottom screen names only what works. X, Y, L, R and
-    Select are free in there. **Ask the user** whether to use them, e.g. X bookmark, Y refresh.
-- **Player list (Select)**: no box behind it since 2026-12-25, because the user keeps it open
-  while playing. `NDS_SCORETABLE_BACKGROUND` 0..1 is the box's opacity (it was .7). Each row is a
-  display list, `eNDSTableRow` in `eNDSScoreTable.h`: the 50-75 texts didn't fit into the cache
-  of 24 in rFont.cpp, which laid out all of them every frame. **What a row shows has to be in its
-  key**, or it is up to 2 seconds late.
-  - At most one row per frame is drawn again for ping or age; scores, alive, chat and team at once.
-  - Text over an explosion is hard to read for a moment, over floor and trails it's fine.
-  - Known overlaps, older than this: more than 7 console lines run into the table, and the
-    "Scores" label and tutorial hints into its last rows. **Asked the user** whether to hide the
-    label while the list is open; no answer yet.
-- **Sound effects work in melonDS (2026-12-25), not heard on the console yet.** Engines, turns,
-  explosions, 3-2-1-GO, zone spawn. No maxmod: starting a sound there makes the ARM9 wait for
-  the ARM7, and its mixer isn't needed. `ds-port/src/nds_sound.cpp` implements the part of
-  SDL_mixer the game uses (`rNDSSDL_mixer.h`) on libnds' sound messages. Hardware channels
-  0-5 engines (the loudest six), 6-13 effects, 14-15 free for music.
-  - Engines: `nds_SoundUpdate` (each swap, at most every 30 ms) runs the game's own
-    `eCamera::SoundMix`; `eSoundPlayer::Mix` then only passes volume and speed on. Cost with
-    11 cycles: 0.2 ms per frame, 0.37 with the cache simulation ("sound" in the profile log).
-    It was 1.2 before sparks were skipped (`HasEngineSound`) and the double maths went.
-  - Samples: `ds-port/tools/sndconv.py` -> nitrofs/data/sound, 0.35 MB, under the original names.
-    An existing nitrofs doesn't have them: run it, or `stage_data.sh`.
-  - `SOUND_QUALITY 0` mutes (tested as a setting, not through the sound menu). Low, medium
-    and high are the same on the DS.
-  - Checked by recording (`MELON_AUDIO`, section 4): countdown samples at the right pitch and length,
-    silence when muted, four online games and four minutes locally without trouble. An example is
-    `build/dsi-sound-sample.wav` (not in git).
-  - Two bugs in shared code fixed on the way (eSoundMixer.cpp): `Update` ran past the end of the
-    channels after the mixer had been set up twice, and a full mixer dropped the new sound
-    instead of the oldest.
-- **Music: not wanted** (user, 2026-12-25: "Don't worry about music"). The `Mix_*Music` functions are
-  empty; tracks "load", but never play. If ever: the longest track is 88 s, 1 MB as mono IMA ADPCM
-  at 22 kHz, which the hardware decodes, so a whole track fits into RAM (9.8 MB are free).
+  - X bookmarks the server, Y refreshes the list (`gServerMenu::HandleEvent` turns them into b and r).
+    Still without a button: refresh one server (p), score bias (+/-), friends filter (m).
+- **Lid** (2026-12-25; the user's console flashed between sleep and wake until it crashed). libnds'
+  sleep is off (`disableSleep`, nds_main.cpp). `nds_LidPoll` / `nds_LidWait` (rNDSSDL.cpp) do it instead:
+  - Closed for .3 s: backlights off. Then `sg_NDSLidClosed` (gGame.cpp) leaves an online game with a
+    regular logout (the user's wish), and `nds_LidWait` stops the sound, writes the profile log,
+    disconnects the Wi-Fi and waits for the lid. **The game's clock stands still** meanwhile.
+  - Opened: Wi-Fi connects again, a local game shows the in-game menu, so it is paused.
+  - Loops that don't get to `st_DoToDo` wait after 1.5 s anyway; loops without frames have to call
+    `nds_LidPoll` (login, server list).
+  - It is not the hardware's deep sleep: the CPU goes on waiting, so a closed console uses more
+    battery than a sleeping one. How much isn't measured.
+  - Probable cause, **not proven**: libnds sleeps with `REG_IE = IRQ_LID`, but leaves the DSi's second
+    register `REG_AUXIE` alone, where dswifi has its interrupt (IRQ_WIFI_SDIO_CARDIRQ). Each packet
+    could wake the ARM7 at once, and 20 frames later it sleeps again. What crashed is unknown. melonDS
+    can't show it: its sleep stops the Wi-Fi, and only the first register wakes it. Worth a report to
+    BlocksDS. Real sleep would need our own ARM7 core with that register cleared.
+  - Found on the way: a Wi-Fi link lost while the server list came in meant 60 s without a frame, and
+    then servers missing from the incomplete list were deleted. Now it connects and starts over.
+  - Tested in melonDS: local, online (the server logged a regular logout), browser, list being fetched
+    (3 runs), a message window, 8 times in a row, and closing for only a moment. Not hit
+    in a test: during the login itself.
 - Touch keyboard: chat, console, the player's name and the browser's filter are tested. The other
   text fields (server name and address, bookmarks, friends, login) use the same code, not
   tried yet. On the top screen a long line runs off the right edge (the keyboard shows the part
@@ -1002,6 +982,7 @@ values):
 ## 10. Recent history (newest first)
 
 ```
+6be22bd lid: no libnds sleep, leaves online games, clock stands still; X and Y in the browser
 7da2bcd server browser: whole rows, details on the bottom screen, filter with the keyboard
 53425f4 player list without a background, rows kept as display lists
 e5fb5e4 sound effects
