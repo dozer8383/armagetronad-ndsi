@@ -1,3 +1,88 @@
+# Armagetron Advanced for the Nintendo DSi
+
+This is an unofficial, work-in-progress port of [Armagetron Advanced](https://www.armagetronad.org/),
+the 3D light cycle game, to the Nintendo DSi. It is a fork of the
+[upstream repository](https://gitlab.com/armagetronad/armagetronad) and not made or supported by the
+Armagetron Advanced team; please report problems with the DSi version here, not there.
+
+The original README follows [below](#armagetron-advanced).
+
+## What works
+
+- Local games against AI players
+- Online play on the regular internet servers, with server browser and bookmarks
+- Speed, rubber and brake meters on the bottom screen, and a touch keyboard for text and chat
+- Sound effects
+
+Known limits:
+
+- **DSi mode only.** It needs the DSi's 16 MB of RAM, so it can't run on a DS or DS Lite.
+- **Speed:** about 27 fps on average in the last online measurement on a real DSi, less when many
+  cycles are close together.
+- No music, and simpler graphics than on the PC: no sky, no floor reflections, no texture filtering.
+- The newest features (touch keyboard, server browser, sound, closing the lid) have mostly been tested
+  in an emulator so far.
+
+## Running it
+
+There is no ROM to download yet, so you have to build it. Copy `armagetronad-dsi.nds` to the SD card of
+a DSi that can run homebrew, and start it with a loader that runs it in DSi mode with access to the SD
+card. Settings are saved in `/data/armagetronad` on the card.
+
+For online play, set up your Wi-Fi in the DSi's system settings first. WPA2 networks have to be saved
+in one of the advanced connections (4 to 6).
+
+| Button | In the game |
+|---|---|
+| Left, L, Y | Turn left |
+| Right, R, A | Turn right |
+| Down, B | Brake |
+| Up | Look back |
+| X | Change the camera |
+| Select | Player list |
+| Start | Menu |
+
+These are the defaults; they can be changed in the menu. For a fast U-turn, press two buttons for the
+same direction.
+
+## Building it
+
+This has been tested on Arch Linux only. You need:
+
+- [BlocksDS](https://blocksds.skylyrac.net/docs/) 2.0.2
+- What the PC version needs (see [below](#developer-documentation)), including the Boost headers in
+  `/usr/include/boost`
+- Python 3, CMake, curl, ImageMagick 7 and FFmpeg
+
+```sh
+export BLOCKSDS=/opt/blocksds/core WONDERFUL_TOOLCHAIN=/opt/wonderful
+
+# 1. The PC version: the DSi build uses its generated files and game data
+./bootstrap.sh
+mkdir -p build-host
+(cd build-host && ../configure --disable-sysinstall --disable-useradd --disable-etc \
+    --disable-desktop --disable-initscripts --disable-uninstall --disable-games &&
+    make -j$(nproc))
+
+# 2. Libraries for the DSi (downloads libxml2, protobuf and DSWiFi) and network messages
+ds-port/tools/build_deps.sh
+ds-port/tools/genproto.sh
+
+# 3. The ROM: ds-port/game/armagetronad-dsi.nds
+make -C ds-port/game DEBUG=1 -j$(nproc)
+```
+
+Keep `DEBUG=1`: only that build has been tested on a real DSi, and without it the game takes much longer
+to start.
+
+The port's own code is in `ds-port/` and in `src/render/rNDS*`; changes to shared code are inside
+`#ifdef __NDS__`. [PORTING.txt](ds-port/PORTING.txt) has notes on each part, and
+[HANDOFF.md](ds-port/HANDOFF.md) is the detailed working log.
+
+The game is licensed under the GNU GPL, version 2 or later; see [COPYING.txt](COPYING.txt).
+
+---
+
 # Armagetron Advanced
 
 ## Easy Installation Instructions
