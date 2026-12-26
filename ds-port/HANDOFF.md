@@ -62,7 +62,7 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
     and Wi-Fi (1 and 3).
   - cd69383 prints a line for each sound file and its read, and asks for 2 s at startup: hold L =
     no sound files, R = no Wi-Fi. Hangs with L too: not the sound files. Starts with R: it is
-    the combination with Wi-Fi. Remove the prompt when the cause is found.
+    the combination with Wi-Fi. The prompt was removed for dsi-v1.0.
   - **Result of cd69383** without buttons (2026-12-25): six sound files loaded, then stopped in the read
     of zone_spawn.ogg (59192 bytes to 0x2478860). The addresses: `Mix_LoadWAV`, `fread`,
     `nitrofs_read`, `fat_read`, `f_read`, `disk_read`, `fifoWaitValue32`. So the ARM9 waits for the
@@ -81,12 +81,13 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
 - **Start (or B) in the main menu "crashed" the console** (user's report, 2026-12-26). They mean
   Escape, which ended the program there. Now the main menu ignores them (`gMainMenu` in gGame.cpp);
   only "Exit Game" leaves, through `nds_Exit` (saves, then `_exit`).
-  **Open: does "Exit Game" work on the console?** In melonDS the reset itself freezes, also for a
-  ROM that calls `_exit` right after startup, so melonDS can't tell. If it hangs on the console
-  too, take the item out of the menu.
+  In melonDS the reset itself freezes, also for a ROM that calls `_exit` right after startup, so
+  test "Exit Game" on the console only. The user reported no problem with it there.
 - **Which ROM is where** (2026-12-26): 2d04756; see the report of `tocard.sh` for the card.
-- So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
-  code, the log between rounds, sound, player list, server browser, lid.
+- The user has tested everything on the console with 2d04756 ("I've tested everything", 2026-12-26);
+  no details or new speed measurement were given.
+- **Release dsi-v1.0** (2026-12-26): tag `dsi-v1.0`, ROM and third-party licences attached. The only
+  code change after 2d04756 is the removed L/R prompt; that build ran in melonDS only.
 
 ## 2. Working with this user (standing preferences)
 
