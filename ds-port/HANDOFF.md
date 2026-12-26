@@ -76,7 +76,10 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
     nds_net.cpp). If this helps, reading files later while Wi-Fi reconnects may still hang.
     The watchdog also prints "arm7 clock runs/STOPPED, sd answer THERE/missing": STOPPED means
     the whole ARM7 is stuck, "runs" and "missing" only its SD card code.
-- **Which ROM is where** (2026-12-25): 99f102c runs on the console and gets past startup.
+  - The watchdog itself could freeze a slow start: it fired after 20 s without a frame and printed
+    into a line being printed. Reproduced in melonDS; now `nds_Checkpoint` calls `nds_Alive`.
+- **Which ROM is where** (2026-12-26): 99f102c runs on the console and gets past startup. Newer
+  commits up to this one only add the watchdog fix and the README.
 - So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
   code, the log between rounds, sound, player list, server browser, lid.
 
@@ -125,7 +128,12 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 
 - Output: `ds-port/game/armagetronad-dsi.nds` (~5 MB) and
   `build/armagetronad-dsi.elf` (with -g, for gdb and addr2line).
-- `DEBUG=1` links the debug libnds. The user has been testing DEBUG builds.
+- `DEBUG=1` links the debug libnds. The user has been testing DEBUG builds. **Without it the start
+  takes about 20 s instead of 6** (melonDS, blank card, 2026-12-26; cause not known), so README.md
+  says to build with it. `make` doesn't relink when only DEBUG changes: delete the .elf first.
+- Published 2026-12-26: https://github.com/dozer8383/armagetronad-ndsi, remote `github` (`origin` is
+  upstream), branch `nds-port`. README.md starts with a section on the port; its build steps were
+  tested with a fresh clone. Keep it up to date when features or the build change.
 - Game data is staged into `ds-port/game/nitrofs` by
   `ds-port/tools/stage_data.sh`. It runs automatically if the dir is missing.
   - Textures are converted to .ntx by `ntxconv.py`.
