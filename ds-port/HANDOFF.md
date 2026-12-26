@@ -2,7 +2,7 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of cd69383 (2026-12-25): touch keyboard, far cycles
+are out of date; this file is current as of 99f102c (2026-12-25): touch keyboard, far cycles
 every second frame, code in NWRAM, sound effects, transparent player list, server browser, lid.
 
 ## 1. The project
@@ -63,7 +63,20 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
   - cd69383 prints a line for each sound file and its read, and asks for 2 s at startup: hold L =
     no sound files, R = no Wi-Fi. Hangs with L too: not the sound files. Starts with R: it is
     the combination with Wi-Fi. Remove the prompt when the cause is found.
-- **Which ROM is where** (2026-12-25): cd69383 is on the card, not tried yet.
+  - **Result of cd69383** without buttons (2026-12-25): six sound files loaded, then stopped in the read
+    of zone_spawn.ogg (59192 bytes to 0x2478860). The addresses: `Mix_LoadWAV`, `fread`,
+    `nitrofs_read`, `fat_read`, `f_read`, `disk_read`, `fifoWaitValue32`. So the ARM9 waits for the
+    ARM7's answer to an SD read, and it never comes. L and R: no result yet.
+  - Suspect, not proven: the ARM7 gets stuck because its Wi-Fi driver starts the chip in the same
+    seconds (dswifi `card.twl.c`, `sdio.twl.c`: several loops without a time limit).
+  - Ruled out: libnds' lost wake-up. `fifoWaitValue32` can miss an answer that comes before it
+    sleeps (2.0.2 and 2.1.0), but the ARM7 sends the buttons every frame, which wakes it again.
+    Forced in melonDS: no hang.
+  - 99f102c starts Wi-Fi only a second after the main menu came up (`nds_NetInit`, `Start` in
+    nds_net.cpp). If this helps, reading files later while Wi-Fi reconnects may still hang.
+    The watchdog also prints "arm7 clock runs/STOPPED, sd answer THERE/missing": STOPPED means
+    the whole ARM7 is stuck, "runs" and "missing" only its SD card code.
+- **Which ROM is where** (2026-12-25): 99f102c is built, but not on the card yet (it wasn't plugged in): the card has cd69383.
 - So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
   code, the log between rounds, sound, player list, server browser, lid.
 
@@ -507,7 +520,7 @@ The user's list of 2026-12-25, one per turn, before the speed tasks below:
 - Closing the lid: done, not tested on the console yet. See section 8, "Lid".
 - That was the whole list. Next: the console test, then the speed tasks.
 
-0. **Console test** of cd69383: first of all, does it start (section 1)? (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
+0. **Console test** of 99f102c: first of all, does it start (section 1)? (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
    keyboard, server browser (list, details, filter), player list open, a local round, 10 minutes or more online. Sound, never heard on the
    console: crackling, engines that go on between rounds, engines too loud next to the countdown.
    Lid: close it for a minute in a menu, a local game and online; no flashing, screens dark, and
@@ -1003,6 +1016,7 @@ values):
 ## 10. Recent history (newest first)
 
 ```
+99f102c Wi-Fi starts after the main menu came up, watchdog tells whether the ARM7 runs
 cd69383 startup: a line per sound file, L = no sound, R = no Wi-Fi
 784768e no second soundEnable(), startup steps in the log (hang after "welcome" on the console)
 6be22bd lid: no libnds sleep, leaves online games, clock stands still; X and Y in the browser
