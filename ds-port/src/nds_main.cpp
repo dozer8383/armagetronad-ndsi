@@ -183,6 +183,9 @@ unsigned nds_FreeHeap( void )
 
 void nds_Checkpoint( char const * what )
 {
+    // A slow start is no hang: the watchdog would print into the middle of the line
+    // below, and then everything froze (blank card, build without DEBUG=1).
+    nds_Alive();
     unsigned ms = (unsigned)( NDS_GetMicroseconds() / 1000 );
     printf( "\x1b[90m%3u.%03u %5uK %s\x1b[39m\n", ms / 1000, ms % 1000,
             (unsigned)( FreeHeap() / 1024 ), what );
