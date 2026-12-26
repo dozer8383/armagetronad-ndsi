@@ -2,8 +2,8 @@
 
 Read this first, then `ds-port/PORTING.txt` (subsystem notes) and
 `ds-port/ROADMAP.txt`. The roadmap's early "Status" line and its phase 4 plan
-are out of date; this file is current as of 2026-12-25: touch keyboard, far cycles every
-second frame, code in NWRAM, sound effects.
+are out of date; this file is current as of 53425f4 (2026-12-25): touch keyboard, far cycles
+every second frame, code in NWRAM, sound effects, transparent player list.
 
 ## 1. The project
 
@@ -39,8 +39,15 @@ second frame, code in NWRAM, sound effects.
   of both, never below 8.3). Earlier
   versions of this file blamed the ARM7 (BlocksDS #401). That was wrong, and no
   toolchain change is needed.
-- Far cycles every second frame and code in NWRAM are in (f422290, c3fdf3e), measured in the
-  cache simulation, **not on the console yet**.
+- **Which ROM is where** (2026-12-25): the card got 9c042e4 (far cycles, NWRAM code, log
+  between rounds); no report from the console yet. 53425f4 (sound, player list) is built,
+  `ds-port/game/armagetronad-dsi.nds`, but **not on the card**: it wasn't plugged in. Run
+  `tocard.sh` as soon as it is; that also fetches the log of 9c042e4.
+- So everything after da245e1 is tested in the emulator only: touch keyboard, far cycles, NWRAM
+  code, the log between rounds, sound, player list.
+
+## 2. Working with this user (standing preferences)
+
 - One small, verifiable task per turn. Then a short plain-text report: what
   changed, what was measured or verified, what's left. Suggest the next task
   and wait for "go ahead".
@@ -97,10 +104,11 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 - The Makefile builds the game `-Os` Thumb, the files in `HOT_SOURCES` `-O2 -marm
   -fno-threadsafe-statics`. Other flags for them gained nothing (section 7).
 - Functions listed in `ds-port/game/itcm.txt` go into ITCM, the CPU's fast memory
-  (31448 of 32768 bytes used). **After renaming a hot function or changing its
+  (31680 of 32768 bytes used). **After renaming a hot function or changing its
   parameters, update the list**: it goes by mangled name, and a function that
   isn't found runs from main RAM without a warning. Choosing again: "ITCM step 2"
   in section 7.
+- `ds-port/game/nwram.txt` is the same for the DSi's NWRAM (`tools/nwram.py`; 258 KB of code).
 - Host build: `build-host/` (autotools; already configured).
 - Python edit helper: `ds-probe/dsport.py` `edit(path, [(old, new), ...])`.
   It does exact-once replacement; paths are relative to `src/` or absolute.
@@ -162,11 +170,13 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
   - Steps: `boot` (7 s), `setup` (language and first setup), `nav-local`
     (into a local game), `nav-multi` + `key:x` (internet server browser;
     wait ~18 s for pings), `join-first`, `key:NAME[:HOLD]`, `sleep:S`,
-    `shot:NAME`.
+    `tap:X,Y[:HOLD]` (stylus), `shot:NAME`.
   - `shot:NAME` writes NAME.png, NAME-top.png and NAME-bottom.png (256x192)
     in `ds-port/game`.
   - `--cfg` writes autoexec.cfg onto the SD image.
   - `MELON_ROM=other.nds` runs another ROM, for before/after comparisons.
+  - Silent by default. `MELON_AUDIO=FILE` records the sound (s16le, 48 kHz, stereo); check it with
+    ffmpeg's `volumedetect` (silence is -91 dB) and `showspectrumpic`.
   - It moves the pointer onto the window before keys (no window manager, so
     focus follows the pointer; without it keys are silently ignored).
 - `replaytest.sh base [SECONDS]` before a simulation change, `replaytest.sh
@@ -229,14 +239,16 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 - Under it all is `onlinebench.sh ROM NAME [SECONDS]`: a dedicated server on the PC
   with 11 AIs, joined over the real protocol. `LAG=150` adds ping, `TURNS=25` lets
   the player turn, `EXTRA='...'` are server settings (with one human the server
-  uses the `SP_*` ones), `CLIENT='...'` settings on the DS. It needs the server
+  uses the `SP_*` ones), `CLIENT='...'` settings on the DS, `KEYS='STEP STEP'` melonrun steps after
+  joining (`key:BackSpace` opens the player list, which the user often keeps open). It needs the server
   binary from one `replaytest.sh base` run, and DM needs `onlinebench.sh build-dm`.
   `MSGID=61000` starts the server's message counter there, so that it passes 65536
   within minutes, as it does on a real server. Use it for every memory test.
 - `NDS_PROFILE_LOG 1` collects the lines and writes them after a pause (start of a round), in the
   menus, or when 128 KB are full; `2` writes each second (the benchmark tools use it: they kill
-  the emulator at the end). It appends all profiler buckets to profile.txt in the user
-  directory each second (also on a console), as `name microseconds:calls`.
+  the emulator at the end). One line per second in profile.txt in the user directory, all
+  profiler buckets as `name microseconds:calls`. Switching the console off during a round
+  loses the lines since the last pause.
   `profstat.py FILE...` summarises it: average, busiest quarter, freezes, and each
   session with its free heap. **The game appends to the file**: a console log is
   several sessions, each starts with one frame of 7-8 s (loading). Memory that is
@@ -266,8 +278,8 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
     casts, Move, FindCurrentFace, PassEdge. They are summed into "s"; printf
     them in `SDL_GL_SwapWindow` (rNDSSDL.cpp) when needed.
   - profile.txt also has what the hardware kept of the fullest frame, frames
-    that overflowed, lag, ping and lost packets. Writing it costs ~50 ms per
-    second on the console: off for normal play.
+    that overflowed, lag, ping and lost packets. Each write costs ~50 ms
+    on the console, which is why it waits for a pause.
   - `NDS_POLYS(bucket)`: polygons and time per part of the picture (floor,
     rim, cycles, trails, names, effects, HUD, bottom screen). Written to
     profile.txt, printed by profstat.py.
@@ -283,6 +295,8 @@ make DEBUG=1 -j$(nproc) > build.log 2>&1; echo make=$?
 | Startup, crashes | `ds-port/src/nds_main.cpp` (startup, user dir, terminate handler), `nds_crash.cpp` / `nds_crash_s.s` (DSi-mode exception handler) |
 | Bottom screen | `ds-port/src/nds_bottom.cpp` (8 bpp bitmap, log, flush once per frame), `nds_hud.cpp` (meters, enemies/friends, fastest); fed by `cCockpit::RenderNDS` in `src/tron/cockpit/cCockpit.cpp`; `nds_keyboard.cpp` (touch keyboard, Chat and Console buttons) |
 | Wi-Fi | `ds-port/src/nds_net.cpp` |
+| Sound | `ds-port/src/nds_sound.cpp` behind `src/render/rNDSSDL_mixer.h`; `ds-port/tools/sndconv.py` (section 8) |
+| Player and team list | `src/engine/eNDSScoreTable.h`, used in ePlayer.cpp and eTeam.cpp (section 8) |
 | Small compat | `ds-port/src/nds_posix.c`, `nds_pthread.c`; `ds-port/include/nds_mutex.h` (force-included no-op std::mutex) |
 | Config | `ds-port/include/aa_config.h` |
 | DS key bindings | `ds-port/config/` |
@@ -359,7 +373,8 @@ Online Multiplayer hangs (2026-12-24, second part):
 - **Console, 66c676a (evening of 2026-12-24): no hang, no text glitches, but no list.**
   `online.txt`: Wi-Fi connects, DHCP works, then all five lookups fail; the master servers were
   never contacted. The number of packets sent fits one ARP request that was answered and DNS
-  queries that weren't. Online last worked on the console by 12-23, 18:14. **Cause still open.**
+  queries that weren't. Online last worked on the console by 12-23, 18:14. (Cause: the mDNS
+  flood, see below. The points here are from the search for it.)
   - Not lwIP or dswifi's ARM9 side overloaded by multicast: the user's network carries
     ~60 mDNS packets per second on the Wi-Fi (Home Assistant asks for jackm.local without
     end, clawdbot-gateway on the PC answers). melonDS with the same (`MELON_FLOOD=60:300`,
@@ -379,7 +394,7 @@ Online Multiplayer hangs (2026-12-24, second part):
 - **Console, da245e1 (2026-12-24, 21:52): still no list, and it isn't DNS.** IP 192.168.0.124, no
   address conflict. Over 38 s: 8 ARP packets arrived, no DNS answer from the router, 1.1.1.1 or
   8.8.8.8, no login by address at any master. Multicast 57 to 107 packets per second.
-- **Main suspect now: the 2.4 GHz Wi-Fi itself.** The PC on the same network (signal -43 dBm,
+- **The cause: the 2.4 GHz Wi-Fi itself, flooded.** The PC on the same network (signal -43 dBm,
   almost no traffic of its own) pings the router with 1.4 s on average and 14% loss, a minute-long
   second run 4.2 s on average, 24 s at most, no loss. By cable 0.26 ms. No game involved.
   - Reason, **confirmed on the PC**: the mDNS flood. 2026-12-24, 22:01: with clawdbot-gateway
@@ -467,15 +482,39 @@ into the grid 4.1, PassEdge 2.2.
 The user's list of 2026-12-25, one per turn, before the speed tasks below:
 - Player list with a transparent background: done, see section 8.
 - **Next: server browser.** The user's idea: details of the selected server in the upper half of
-  the bottom screen, so that the top screen has room for the list itself.
-- **Then: closing the lid.** The console flashes between sleep and wake until it crashes.
+  the bottom screen, so that the top screen has room for the list itself. Starting points, only
+  read so far (`src/tron/gServerBrowser.cpp`):
+  - `gServerMenu::Render` draws a row: columns at fixed fractions of the screen (name from -.9, ping,
+    users and score right-aligned at .6, .75, .9), height `text_height` .05, about 5 pixels for
+    a 9 pixel font. The menu's row positions are squeezed by `shrink` (.6) and `displace`.
+  - `gServerMenuItem::RenderBackground` draws the details below the list (players, address, version,
+    description, options, help) and takes the room for them from the list: `sg_requestBottom`,
+    `sg_menuBottom`, `SetBot`. `gBrowserMenuItem::RenderBackground` draws the header at .62.
+  - Bottom screen: rows 0 to 99 above the log (`NDS_LOG_TOP` 102), drawn with `nds_BottomText` and
+    `nds_BottomFill`; 5x9 font, 51 characters per line. The HUD's rows are free in menus, the status
+    row is in there too. To make the details go away by themselves do as the meters and the
+    keyboard do: handed over each frame, cleared by the swap when nobody did.
+- **Then: closing the lid.** The console flashes between sleep and wake until it crashes (user's
+  report). Only the libnds source was read so far (master, not 2.0.2), nothing tried:
+  - The port has no code for the lid. libnds does it: its ARM7 program (`source/arm7/input.c`)
+    counts frames with the lid closed, asks the ARM9 for sleep after 20 of them, and starts
+    counting again; the ARM9's `systemSleep` sends the ARM7 to sleep, waiting for the lid interrupt only.
+  - That would give the flashing if the sleep ends at once while the lid is still closed: 20 frames
+    later it sleeps again. Why it would end at once, and what crashes, isn't known. Wi-Fi and
+    the SD card aren't told about it; both are candidates.
+  - Way in: `disableSleep()` on the ARM9 at startup should stop the loop. Then handle `KEY_LID`
+    ourselves: screens off, sound muted, and back when it opens. Whether to stay connected
+    online with the lid closed is a question for the user.
+  - Find out first whether melonDS can close the lid in a script.
 
-0. **Console test** of 9c042e4 or later, with `MAX_FPS 60`: sound (never heard on the console
-   yet), touch keyboard, a local round, 10 minutes or more online. Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
+0. **Console test** of 53425f4 (or 9c042e4, if the card still has that), with `MAX_FPS 60`: touch
+   keyboard, player list open, a local round, 10 minutes or more online. Sound, never heard on the
+   console: crackling, engines that go on between rounds, engines too loud next to the countdown.
+   Then `tocard.sh` fetches the log; compare with da245e1 in the table above. Watch
    for text glitches (see "Speed work of 2026-12-24"). The log's "names" time is wrong in some
    seconds (a counter goes below zero): ignore it, or fix it in rNDSProfile.h.
 1. (Done: far cycles every second frame, code in NWRAM.)
-2. **Network** (the alternative if the user says no; changes nothing visible). 4–11 ms
+2. **Network** (changes nothing visible). 4–11 ms
    per frame, never optimized. First thing to try: `DiscardUnknownFields` in
    `nProtoBufMessageBase::OnRead` (nProtoBuf.cpp) walks through every received
    message by reflection: ~80% of the time of OnRead, 1–2% of all CPU time.
@@ -511,9 +550,11 @@ The user's list of 2026-12-25, one per turn, before the speed tasks below:
 | text | finished texts kept as display lists, score label 5 times per second, no printf for the meters, cheap `tString <<` (below) | cache simulation, two heavy servers, same settings: 16.2 → 20.5 and 18.9 → 23.6 fps; HUD 6.8 → 2.3, names 2.3 → 1.0, other 9.1 → 4.2 ms |
 | trail store | finished walls converted once, only the visible ones sent, as packed commands (below) | cache simulation, 3–4 runs per build. Server 1 (12 cycles): 21.1 → 22.4 fps, busiest quarter 11.0 → 11.9, trails there 19.5 → 6.9 ms. Server 2 (few cycles, many walls): 21.6 → 31.3, busiest quarter 8.3 → 18.6, trails 46 → 5 ms. Vertex limit reached in 9–24 of 130 s → 0–3 |
 | wall boxes | rays skip far away walls that aren't in the grid yet, no repeated face checks, shorter rays for the lean animation (below) | cache simulation, busiest quarter: server 1 (2 runs, old 5) 12.3 → 14.6 fps, sim 41 → 28 ms; server 2 (3 runs, old 5) 15.6 → 24.6 fps, sim 53 → 22 ms. Average 22.5 → 24.6 and 29.1 → 32.9 fps |
-| out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash in long deathmatch rounds, reported by the user. Emulated deathmatch, before: one of two runs crashed after 3.2 minutes, the other had 1.3 MB left after 5.8; ~5 fps at the end. After: three runs of 6.3–6.5 minutes, never below 7 MB, 14–21 fps at the end. Not tried on the console yet |
+| out of memory | dead walls and cycles cleaned up by time instead of per frame, cycles with the same colors share a palette (below) | crash in long deathmatch rounds, reported by the user. Emulated deathmatch, before: one of two runs crashed after 3.2 minutes, the other had 1.3 MB left after 5.8; ~5 fps at the end. After: three runs of 6.3–6.5 minutes, never below 7 MB, 14–21 fps at the end. On the console it still ran out, by the two leaks fixed in ddbb5a0 |
 | cheaper cycle steps | trail renderers no longer move through the grid, no heap memory and no repeated face checks in `Move`, float comparisons as integers, buttons polled with one register read, ITCM chosen again (below) | cache simulation, simulation time per cycle and frame: deathmatch 2.01 → 1.54 ms (busiest quarter 2.33 → 1.83, 2 runs each), server 1 1.98 → 1.56 (2.22 → 2.01, 4 and 3 runs), server 2 2.54 → 2.48 (4.00 → 3.71, 3 and 2 runs: within the noise) |
-| crash to the DSi menu | message cache purged again after 65536 messages, dead cycles let go of the grid, errors stay readable (below) | emulated deathmatch across message 65536: before, out of memory after 6–11 minutes; now 8 runs of ~15 minutes, never below 5.2 MB, back to ~8.5 MB after every round. Not tried on the console yet |
+| crash to the DSi menu | message cache purged again after 65536 messages, dead cycles let go of the grid, errors stay readable (below) | emulated deathmatch across message 65536: before, out of memory after 6–11 minutes; now 8 runs of ~15 minutes, never below 5.2 MB, back to ~8.5 MB after every round. Console (da245e1): never below 8.3 MB, 11.0 at the end |
+| speed work of 12-24 | far cycles every second frame, code in NWRAM, log written between rounds (below) | cache simulation: deathmatch 41.5 → 50.3 fps, server 1 28.8 → 37.7 |
+| sound | (not a speedup) | 0.2–0.4 ms per frame with 11 cycles; online fps as before: deathmatch 49.7 and 50.5 against 50.1 and 50.5, server 1 38.1 and 34.0 against 35.0 to 41.4 |
 | player list | its rows kept as display lists (section 8) | cache simulation, deathmatch, list open: 16 → 1.4 ms per frame for the list; 26 fps before (2 runs), 42 and 45 after, ~50 with the list closed (3 runs); two more runs after it had 35 with 4.7 instead of 3.3 cycles alive |
 
 The start of an online game in detail:
@@ -875,7 +916,7 @@ values):
   resource.armagetronad.net (HTTP); the log shows "Can't download". The
   game's downloader has no DS path. `tResourceManager` (used from
   `src/tron/gParser.cpp` / `gStuff.cpp`) is where to start.
-- Server browser layout is cramped. Now next, see "Next tasks" in section 7.
+- Server browser layout is cramped: the next task, see section 7.
   Treat it like the player list (`src/engine/eNDSScoreTable.h`): pixel
   columns, 11 px rows, clipped names.
 - **Player list (Select)**: no box behind it since 2026-12-25, because the user keeps it open
@@ -883,8 +924,11 @@ values):
   display list, `eNDSTableRow` in `eNDSScoreTable.h`: the 50-75 texts didn't fit into the cache
   of 24 in rFont.cpp, which laid out all of them every frame. **What a row shows has to be in its
   key**, or it is up to 2 seconds late.
-  Known overlaps, older than this: more than 7 console lines run into the table, and the
-  "Scores" label and tutorial hints into its last rows.
+  - At most one row per frame is drawn again for ping or age; scores, alive, chat and team at once.
+  - Text over an explosion is hard to read for a moment, over floor and trails it's fine.
+  - Known overlaps, older than this: more than 7 console lines run into the table, and the
+    "Scores" label and tutorial hints into its last rows. **Asked the user** whether to hide the
+    label while the list is open; no answer yet.
 - **Sound effects work in melonDS (2026-12-25), not heard on the console yet.** Engines, turns,
   explosions, 3-2-1-GO, zone spawn. No maxmod: starting a sound there makes the ARM9 wait for
   the ARM7, and its mixer isn't needed. `ds-port/src/nds_sound.cpp` implements the part of
@@ -898,12 +942,15 @@ values):
     An existing nitrofs doesn't have them: run it, or `stage_data.sh`.
   - `SOUND_QUALITY 0` mutes (tested as a setting, not through the sound menu). Low, medium
     and high are the same on the DS.
-  - Tests: `MELON_AUDIO=file melonrun.py ...` records raw samples (s16le, 48 kHz, stereo).
-    Without it the emulator is silent.
-- **Music: not wanted** (user, 2026-12-25: "Don't worry about music"). If ever: the longest track is 88 s, 1 MB as mono IMA ADPCM at 22 kHz, which the
-  hardware decodes. So load a whole track into RAM between rounds (9.8 MB are free) instead of
-  streaming: no SD card access while playing. The `Mix_*Music` functions are empty; tracks "load",
-  but never play.
+  - Checked by recording (`MELON_AUDIO`, section 4): countdown samples at the right pitch and length,
+    silence when muted, four online games and four minutes locally without trouble. An example is
+    `build/dsi-sound-sample.wav` (not in git).
+  - Two bugs in shared code fixed on the way (eSoundMixer.cpp): `Update` ran past the end of the
+    channels after the mixer had been set up twice, and a full mixer dropped the new sound
+    instead of the oldest.
+- **Music: not wanted** (user, 2026-12-25: "Don't worry about music"). The `Mix_*Music` functions are
+  empty; tracks "load", but never play. If ever: the longest track is 88 s, 1 MB as mono IMA ADPCM
+  at 22 kHz, which the hardware decodes, so a whole track fits into RAM (9.8 MB are free).
 - Touch keyboard: chat, console and the player's name fields are tested. The other text fields
   (server name and address, bookmarks, friends, login, browser filter) use the same code, not
   tried yet. On the top screen a long line runs off the right edge (the keyboard shows the part
@@ -939,6 +986,10 @@ values):
   `eGrid::SimplifyAll` fell behind until the memory was full. A falling `heap`
   column in profile.txt is a bug to look into at once.
 - Whoever moves the end of a wall must call `eWall::CalcLen()` (wall boxes).
+- The text cache in rFont.cpp holds 24 texts. A screen with more of them lays out every text again
+  each frame, the HUD's too (the player list cost 16 ms that way). Use display lists per row.
+- Benchmark with what the user has open. No benchmark had the player list open.
+- codeberg.org timed out on 2026-12-25; libnds and maxmod are at github.com/blocksds, too.
 - PC build fails with a protobuf version error: delete the generated
   `build-host/src/protobuf/*.pb.h`, `*.pb.cc` and `*.o`, build again.
 - Background shell processes: use the terminal tool's background mode.
@@ -948,7 +999,15 @@ values):
 ## 10. Recent history (newest first)
 
 ```
-(this)  Online Multiplayer hangs: time limits for lookups, dead links, watchdog
+53425f4 player list without a background, rows kept as display lists
+e5fb5e4 sound effects
+9c042e4 profile log goes to the SD card between rounds, not every second
+c3fdf3e code that waits for the cache runs from NWRAM
+f422290 far cycles every second frame; no scan for held keys when none is
+b931f15 touch keyboard for all text fields, Chat and Console buttons
+da245e1 name lookups of our own, public DNS servers, last known master addresses
+66c676a the ROM says which commit it was built from
+672e0be Online Multiplayer hangs: time limits for lookups, dead links, watchdog
 9553478 Wi-Fi reconnects, server browser and joining wait for it
 ddbb5a0 crash to the DSi menu: out of memory, two leaks
 cf1c706 cheaper cycle steps: fewer grid moves, no allocations, integer comparisons
