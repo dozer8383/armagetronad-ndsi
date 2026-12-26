@@ -83,6 +83,9 @@ every second frame, code in NWRAM, sound effects, transparent player list, serve
   only "Exit Game" leaves, through `nds_Exit` (saves, then `_exit`).
   In melonDS the reset itself freezes, also for a ROM that calls `_exit` right after startup, so
   test "Exit Game" on the console only. The user reported no problem with it there.
+- **Speed on the console with dsi-v1.1** (user's report, 2026-12-26, read off, not from a log): mostly 45
+  to 55 fps, about 45 typical, at times 60. "Plays like a dream". Replaces the 26.8 fps of da245e1
+  (limit 30) below as the current state; the goal of a stable 30 is met by this report.
 - **Which ROM is where** (2026-12-26): GitHub has dsi-v1.1 = a93c50f, the ROM the user tested on the
   console ("it works great"), map download included.
 - The user has tested everything on the console with 2d04756 ("I've tested everything", 2026-12-26);
